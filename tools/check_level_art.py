@@ -90,6 +90,26 @@ def fixed_region(sheet, cell):
     return index % 28*73, index // 28*73, 73
 
 
+def has_planted_boot(rows, ground):
+    # A sole must span at least four pixels and connect to the body, even
+    # when the other foot is off the ground. Allow diagonal pixel edges.
+    strip = [row[3::4] for row in rows[ground-15:ground]]
+    sole = strip[-1]
+    toes = [x for x in range(len(sole)-3) if sole[x:x+4] == b"\xff"*4]
+    pending = [(x, len(strip)-1) for x in toes]
+    seen = set(pending)
+    while pending:
+        x, y = pending.pop()
+        if y == 0:
+            return True
+        for v in range(y-1, min(len(strip), y+2)):
+            for u in range(max(0, x-1), min(len(sole), x+2)):
+                if strip[v][u] and (u, v) not in seen:
+                    seen.add((u, v))
+                    pending.append((u, v))
+    return False
+
+
 def fixed_roster(sheet):
     dimensions = {'flower': (1170, 540), 'camp': (2044, 1990), 'friends': (768, 384), 'swim': (1113, 795)}
     base = atlas("roster_" + sheet)
@@ -106,7 +126,11 @@ def fixed_roster(sheet):
         variants = [extract(image, x, y, side, side) for image in levels]
         if occupied:
             check_distinct(f"{sheet} {cell}", variants)
-        for rows in variants:
+        for rank, rows in enumerate(variants, 1):
+            if occupied and sheet in ('flower', 'camp') and cell.direction < 5 and 1 <= cell.frame <= 6:
+                ground = {'hero': 79, 'marshal': 93}.get(cell.role, 64)
+                if not has_planted_boot(rows, ground):
+                    raise ValueError(f"No planted boot in {sheet} level {rank} {cell}")
             alpha = b"".join(rows)[3::4]
             if any(alpha) != occupied or not set(alpha) <= {0, 255}:
                 raise ValueError(f"Unexpected coverage in {sheet} {cell}")

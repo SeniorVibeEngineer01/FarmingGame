@@ -79,17 +79,19 @@ Der Juni-2026-Stand benötigt unter Windows eine explizite Umwandlung des
 Perlin-Seeds in den ursprünglichen Seed-Datentyp. Diese Anpassung erfolgt
 ausschließlich in einem generierten Header des Aufnahmeadapters.
 
-Mit „Code schreiben animieren“ wechselt das Video kurz vom Gameplay zu
-einer bildfüllenden Editoraufnahme. Unter Windows rendert CLion LightEdit
-die ausgewählten C++-Zeilen in separaten temporären Dokumenten. Das Studio
-schneidet die Editoransicht mit dem echten CLion-Logo, Menü und Dateitab zu
-und animiert die Eingabe Zeichen für Zeichen. Lokale Pfade werden ausgeblendet.
-Dafür müssen CLion und Pillow (`py -3 -m pip install Pillow`) installiert
-sein. Bei einer abweichenden CLion-Installation lässt sich der Pfad zur EXE
-über `CLION_PATH` angeben. Ohne diese Voraussetzungen verwendet das Studio
-eine eigene bildfüllende Code-Animation. Die Git-Stände bleiben in der
-lokalen Projektdatei, die exportierten Videos zeigen weder Commit-IDs noch
-die Daten der Entwicklungsschritte.
+„Code schreiben animieren“ zeigt das Editorfenster mit Dateireiter,
+Zeilennummern und Platz für zwei Untertitelzeilen. Unter Windows öffnet
+CLion LightEdit dafür eine eigene leere Datei. Die Aufnahme behält die
+Fensterränder und die Statusleiste. Das Studio ersetzt den Titel und die
+Tabnamen und setzt den Git-Ausschnitt im Video ein. Den Code führt es
+nicht aus. Für diese Aufnahme brauchst du CLion und Pillow ab 11.2.1.
+Mit `CLION_PATH` kannst du die EXE angeben.
+
+Ohne CLion oder bei einem Aufnahmefehler verwendet das Studio den
+integrierten Editor. Beide Ansichten färben C++ anhand des gesamten
+Ausschnitts ein, bevor die Zeilen umbrechen und die Tippanimation beginnt.
+Die Farben für Bezeichner beruhen auf ihrem Kontext im Ausschnitt.
+Der Code bleibt im letzten Drittel des Einschubs stehen.
 
 Die Weltchronologie wählt passende Ausschnitte pro Meilenstein automatisch.
 Du kannst im Szeneneditor eine andere Datei, einen Suchtext und die Anzahl
@@ -104,10 +106,11 @@ Text relativ zur Szene und bleiben auch während der Code-Aufnahme sichtbar.
 Sind zeitgesteuerte Untertitel vorhanden, entfallen die zusätzlichen
 Hook-, Szenen- und CTA-Schriftzüge im gesamten Video. Überlappende
 Untertitel-Zeitmarken werden zugunsten des neueren Texts gekürzt.
-Smooth blendet jede Phrase in maximal 180 ms von transparent zu deckend ein,
-während sie nach oben gleitet. Die weiße Schrift erhält eine dunkle Kontur
-und einen leichten Schatten. Über einen Szenenschnitt laufende Phrasen
-bleiben an ihrer Position.
+Smooth lässt Untertitel in bis zu 200 ms von unten einfliegen und
+bremst zum Ende hin ab. Kurze Einblendungen unter 400 ms verzichten
+auf den Versatz. Beim Szenenschnitt bleibt eine fortlaufende Phrase
+an ihrer Position. Cozy bewegt sich langsamer, Pop betont den Einstieg
+über die Schriftgröße und Ruhig bleibt unbewegt.
 
 ## Lokales englisches Voiceover
 

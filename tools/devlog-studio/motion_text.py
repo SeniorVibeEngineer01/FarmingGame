@@ -203,18 +203,51 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return ["ass=filename=captions.ass:fontsdir=fonts"]
 
 
+def subtitle_motion(style, x, y, size, start, end, continued):
+    """Emit contiguous ASS cues. Times are centiseconds, as stored by libass."""
+    hold = rf"\pos({x},{y})"
+    length = end - start
+    if continued or style == "static" or length < 14:
+        yield start, end, hold
+        return
+    if style == "pop":
+        ms = min(170, length * 2)
+        yield start, end, (hold + rf"\fad({ms // 2},0)\fscx94\fscy94"
+                           rf"\t(0,{ms // 2},0.7,\fscx104\fscy104)"
+                           rf"\t({ms // 2},{ms},\fscx100\fscy100)")
+        return
+    # Pixelart MCP / sub-entry / rise. Decelerate to rest with no bounce.
+    # Very short phrases only fade, keeping most of their duration legible.
+    duration = min(25 if style == "cozy" else 20, length // 4)
+    if duration < 10:
+        yield start, end, hold + rf"\fad({duration * 10},0)"
+        return
+    scale = size / 72 * (0.7 if style == "cozy" else 1) * min(1, duration / 20)
+    offsets = (28, 17, 9, 4, 1, 0)
+    alpha = (255, 116, 37, 0, 0, 0)
+    times = [start + round(i * duration / 5) for i in range(6)]
+    for i, (a, b) in enumerate(zip(times, times[1:])):
+        top, bottom = (y + round(value * scale) for value in offsets[i:i + 2])
+        ms = (b - a) * 10
+        move = rf"\move({x},{top},{x},{bottom},0,{ms})" if top != bottom else hold
+        if alpha[i]:
+            move += rf"\fade({alpha[i]},{alpha[i+1]},{alpha[i+1]},0,{ms},{ms},{ms})"
+        yield a, b, move
+    yield times[-1], end, hold
+
+
 def subtitles(work, captions, width, height, style="smooth", previous=None):
     if not captions:
         return []
-    smooth = style == "smooth"
-    font_style = "smooth" if smooth else "pop"
+    smooth = style in ("smooth", "cozy")
+    font_style = style if style in FONTS else "pop"
     prepare_font(work, font_style)
     portrait = height > width
     center = round(width * (0.46 if portrait else 0.5))
     bottom = round(height * (0.68 if portrait else 0.91))
     safe_width = round(width * (0.71 if portrait else 0.80))
     _file, font = FONTS[font_style]
-    bold = -1 if smooth else 0
+    bold = -1 if style == "smooth" else 0
     border = "1,4,2" if smooth else "3,7,0"
     outline_color = "&H26000000" if smooth else "&H00392810"
     shadow_color = "&H60000000" if smooth else "&H00392810"
@@ -233,24 +266,24 @@ Style: Subtitle,{font},65,&H00FFFFFF,&H00FFFFFF,{outline_color},{shadow_color},{
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     events = []
-    ordered = sorted(captions, key=lambda caption: caption[0])
+    ordered = sorted(((round(a * 100), round(b * 100), text) for a, b, text in captions
+                      if text.strip() and round(b * 100) > round(a * 100)), key=lambda cue: cue[0])
     for index, (start, end, text) in enumerate(ordered):
         # A newer caption replaces the previous one, even with overlapping
         # word timings from a transcription.
         if index + 1 < len(ordered):
             end = min(end, ordered[index + 1][0])
-        if timestamp(start) == timestamp(end) or not text.strip():
+        if end <= start:
             continue
         size = (72 if portrait else 64) if smooth else (65 if portrait else 57)
-        lines, size = layout(text, font_style, size, safe_width, 160, 2)
+        lines, size = layout(text, font_style, size, safe_width, 165, 2)
         content = r"\N".join(escape_text(line) for line in lines)
-        position = rf"\pos({center},{bottom})"
         # A phrase spanning two gameplay cuts stays in place at the cut.
         continued = previous and start == 0 and any(
-            caption[1] == previous["seconds"] and caption[2] == text for caption in previous.get("subtitles", []))
-        if smooth and not continued:
-            position = smooth_entry(center, bottom, start, end)
-        events.append(f"Dialogue: 0,{timestamp(start)},{timestamp(end)},Subtitle,,0,0,0,,"
-                      rf"{{\an2{position}\fs{size}\q2}}{content}")
+            round((b - previous["seconds"]) * 100) == 0 and old == text
+            for _, b, old in previous.get("subtitles", []))
+        for a, b, tags in subtitle_motion(style, center, bottom, size, start, end, continued):
+            events.append(f"Dialogue: 0,{timestamp(a/100)},{timestamp(b/100)},Subtitle,,0,0,0,,"
+                          rf"{{\an2{tags}\fs{size}\q2}}{content}")
     (work / "subtitles.ass").write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ["ass=filename=subtitles.ass:fontsdir=fonts"]

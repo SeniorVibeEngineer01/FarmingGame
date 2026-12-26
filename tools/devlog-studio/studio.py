@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
+import warnings
 import wave
 
 import motion_text
@@ -654,6 +655,46 @@ def audio_arguments(soundtrack, project, offset=0):
             "-metadata", f"comment={metadata}"]
 
 
+def editor_filters(work, excerpt, width, height, seconds, cancel, filters=(), subtitles=(),
+                   *, interval=None, use_clion=True):
+    """Composite the full editor window once, then type and caption at video resolution."""
+    start, end = interval or code_motion.cutaway(seconds)
+    frame = None
+    clion = clion_capture.executable() if use_clion else None
+    if clion:
+        try:
+            frame = clion_capture.capture(clion, Path(excerpt["path"]).name, height > width, cancel)
+        except InterruptedError:
+            raise Cancelled() from None
+        except (RuntimeError, OSError, TypeError) as error:
+            warnings.warn(f"CLion-Aufnahme fehlgeschlagen, verwende Studio-Editor: {error}")
+    native = frame is not None
+    if not native:
+        frame = Path(__file__).with_name("ide-tall.png" if height > width else "ide-wide.png")
+    code = code_motion.overlay(work, excerpt, width, height, seconds, native=native, interval=(start, end))
+    background = ",".join(filters) or "null"
+    layers = ",".join([*code, *subtitles])
+    scale = "lanczos" if native else "neighbor"
+    # Repeat only the static plate, never the final composited gameplay frame.
+    graph = (f"[0:v]{background}[game];[1:v]scale={width}:{height}:flags={scale},setsar=1[ide];"
+             f"[game][ide]overlay=0:0:enable='gte(t,{start})*lt(t,{end})',{layers}[out]")
+    return ["-i", frame, "-filter_complex", graph, "-map", "[out]"], native
+
+
+def editor_preview(excerpt, captions, format_id, seconds, output, cancel, *, use_clion=True, style="smooth"):
+    """Render a silent, standalone sample without a game build or voice model."""
+    width, height = FORMATS[format_id]
+    ffmpeg = find_ffmpeg()
+    with tempfile.TemporaryDirectory(prefix="devlog-editor-") as directory:
+        work = Path(directory)
+        subtitles = motion_text.subtitles(work, captions, width, height, style)
+        filters, native = editor_filters(work, excerpt, width, height, seconds, cancel, subtitles=subtitles,
+                                         interval=(0, seconds), use_clion=use_clion)
+        run_process([ffmpeg, "-y", "-f", "lavfi", "-i", f"color=s={width}x{height}:r={FPS}:d={seconds}",
+                     *filters, *encoding(), Path(output).resolve()], work, cancel)
+    return "clion" if native else "studio"
+
+
 def encode_clip(build, ffmpeg, work, scene, format_id, output, cancel, project=None, index=0):
     width, height = FORMATS[format_id]
     raw = work / "capture.rgba"
@@ -683,33 +724,16 @@ def encode_clip(build, ffmpeg, work, scene, format_id, output, cancel, project=N
         previous = project["scenes"][index - 1] if project and index > 0 else None
         subtitle_filter = motion_text.subtitles(work, scene.get("subtitles", []), width, height,
                                                 (project or {}).get("text_style", "smooth"), previous)
-        extra_inputs = []
         video_filter = ["-vf", ",".join(filters + subtitle_filter)] if filters or subtitle_filter else []
         if scene.get("code_enabled", False):
             code_commit = commit or revision((project or {}).get("end", "HEAD"))
             excerpt = code_motion.snippet(git, code_commit, scene)
-            start, end = code_motion.cutaway(scene["seconds"])
-            clion = clion_capture.executable()
-            if clion:
-                try:
-                    editor = clion_capture.render(clion, excerpt, width, height, end - start,
-                                                  ffmpeg, work, run_process, cancel)
-                except InterruptedError:
-                    raise Cancelled() from None
-                extra_inputs = ["-i", editor]
-                game_filters = ",".join(filters) or "null"
-                subtitles = "," + ",".join(subtitle_filter) if subtitle_filter else ""
-                video_filter = ["-filter_complex", f"[0:v]{game_filters}[game];"
-                                f"[1:v]setpts=PTS+{start}/TB[editor];"
-                                f"[game][editor]overlay=0:0:enable='gte(t,{start})*lt(t,{end})':"
-                                f"eof_action=pass:repeatlast=0{subtitles}[out]", "-map", "[out]"]
-            else:
-                filters += code_motion.overlay(work, excerpt, width, height, scene["seconds"])
-                video_filter = ["-vf", ",".join(filters + subtitle_filter)]
+            video_filter, _ = editor_filters(work, excerpt, width, height, scene["seconds"], cancel,
+                                             filters, subtitle_filter)
         run_process([ffmpeg, "-y", "-f", "rawvideo", "-pixel_format", "rgba",
                      "-video_size", f"{width}x{height}", "-framerate", FPS,
                      *(["-ss", str(preroll / FPS)] if preroll else []), "-i", raw,
-                     *extra_inputs, *video_filter, *encoding(), output], work, cancel)
+                     *video_filter, *encoding(), output], work, cancel)
     finally:
         raw.unlink(missing_ok=True)
 

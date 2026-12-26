@@ -17,12 +17,65 @@ PATHS = {
     "jump": ("src/game/model/entities/player.cpp", "src/engine/view/character_animation.h"),
     "swim": ("src/game/model/entities/player.cpp", "src/game/view/water_surface.h", "src/engine/view/swim_sprites.h"),
 }
-KEYWORDS = set("auto bool break case char class const constexpr continue double else enum false float for if int long "
-               "namespace nullptr private public return short static static_cast struct template true unsigned using "
-               "void while".split())
-TOKEN = re.compile(r'//.*|"(?:\\.|[^"\\])*"|\b\d+(?:\.\d+)?[fFuU]?\b|\b[A-Za-z_]\w*\b|[^\w\s]+|\s+')
-COLORS = {"normal": "&H00DCE9F2&", "keyword": "&H00E6B9E0&", "number": "&H00A2DBA6&",
-          "comment": "&H00969991&", "string": "&H0086C6ED&", "operator": "&H00CFBFA4&"}
+KEYWORDS = set("""
+alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t
+class compl concept const consteval constexpr constinit const_cast continue co_await co_return co_yield
+decltype default delete do double dynamic_cast else enum explicit export extern false float for friend
+goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private
+protected public register reinterpret_cast requires return short signed sizeof static static_assert
+static_cast struct switch template this thread_local throw true try typedef typeid typename union
+unsigned using virtual void volatile wchar_t while xor xor_eq final override import module
+""".split())
+# Scan before any visual wrapping or typing. A string, block comment or
+# function name keeps its colour across line breaks and partial prefixes.
+TOKEN = re.compile(
+    r'(?P<comment>//[^\n]*|/\*[\s\S]*?(?:\*/|\Z))'
+    r'|(?P<directive>\#[ \t]*(?:include[ \t]*<[^>\n]*>|\w+))'
+    r'|(?P<string>(?:u8|u|U|L)?(?:R"(?P<delim>[^\s()\\]{0,16})\([\s\S]*?\)(?P=delim)"'
+    r'|"(?:\\.|[^"\\\n])*"?|\'(?:\\.|[^\'\\\n])*\'?))'
+    r"|(?P<number>(?:0[xX][\da-fA-F']+(?:\.[\da-fA-F']*)?(?:[pP][+-]?\d+)?|0[bB][01']+"
+    r"|(?:\d[\d']*(?:\.[\d']*)?|\.\d+)(?:[eE][+-]?\d+)?)[fFlLuUzZ]*)"
+    r'|(?P<name>[^\W\d]\w*)|(?P<space>\s+)|(?P<operator>::|->|[+\-*/%=!<>&|^~?:])|(?P<normal>.)')
+COLORS = {
+    "normal": "ced5df", "keyword": "ff9562", "number": "70cbff", "comment": "98aa99",
+    "string": "a5d787", "operator": "90d8e6", "function": "ffda84", "type": "64dfcc",
+    "namespace": "adabff", "member": "dc9bf3", "constant": "fba3bc", "directive": "f28ac8",
+}
+
+
+def syntax(text):
+    colors = ["normal"] * len(text)
+    previous = ""
+    for match in TOKEN.finditer(text):
+        kind, token = match.lastgroup, match.group()
+        if kind == "space":
+            continue
+        if kind == "name":
+            after = text[match.end():match.end() + 100].lstrip()
+            if token in KEYWORDS:
+                kind = "keyword"
+            elif token.isupper() and len(token) > 1:
+                kind = "constant"
+            elif after.startswith("::") and token[0].islower():
+                kind = "namespace"
+            elif after.startswith("(") or re.match(r"<[^;\n()]*>\s*\(", after):
+                kind = "function"
+            elif previous in ("struct", "class", "enum", "typename") or token[0].isupper() or token.endswith("_t"):
+                kind = "type"
+            elif previous in (".", "->"):
+                kind = "member"
+            elif previous == "::" and after.startswith(("<", "{")):
+                kind = "type"
+            else:
+                kind = "normal"
+        colors[match.start():match.end()] = [kind] * len(token)
+        previous = token
+    return colors
+
+
+def color(role):
+    rgb = COLORS[role]
+    return r"{\c&H" + rgb[4:] + rgb[2:4] + rgb[:2] + "&}"
 
 
 def changed_files(git, commit):
@@ -101,45 +154,47 @@ def prepare_font(work):
     raise RuntimeError("Für die Code-Animation fehlt eine Monospace-Schrift (Consolas, DejaVu Sans Mono oder Menlo).")
 
 
-def colored_prefix(line, count):
-    parts = []
-    for match in TOKEN.finditer(line):
-        if match.start() >= count:
-            break
-        token = match.group()
-        if token.startswith("//"):
-            color = "comment"
-        elif token.startswith('"'):
-            color = "string"
-        elif token[0].isdigit():
-            color = "number"
-        elif token in KEYWORDS:
-            color = "keyword"
-        elif not token[0].isalnum() and not token[0].isspace():
-            color = "operator"
-        else:
-            color = "normal"
-        prefix = token[:count - match.start()]
-        parts.append(r"{\c" + COLORS[color] + "}" + motion_text.escape_text(prefix).replace(" ", r"\h"))
-    return "".join(parts)
+def colored_prefix(line, count, colors=None):
+    colors = syntax(line) if colors is None else colors
+    result = []
+    last = None
+    for char, role in zip(line[:count], colors):
+        if char == " ":
+            result.append(r"\h")
+            continue
+        if role != last:
+            result.append(color(role))
+            last = role
+        result.append(motion_text.escape_text(char))
+    return "".join(result)
+
+
+def source_rows(text, columns, first=1):
+    """Keep source line numbers and syntax offsets through soft wrapping."""
+    if columns < 8:
+        raise ValueError("Zu wenig Platz für den Code.")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").expandtabs(4)
+    colors = syntax(text)
+    rows = []
+    offset = 0
+    for number, line in enumerate(text.split("\n"), first):
+        indent = ""
+        while len(indent) + len(line) > columns:
+            limit = columns - len(indent)
+            stops = [m.end() for m in re.finditer(r"\s+|[,;(]|<<|>>|\|=|=", line[:limit])
+                     if m.end() > limit // 2]
+            length = stops[-1] if stops else limit
+            rows.append((number, indent + line[:length], ["normal"] * len(indent) + colors[offset:offset+length]))
+            line = line[length:]
+            offset += length
+            indent, number = "    ", None
+        rows.append((number, indent + line, ["normal"] * len(indent) + colors[offset:offset+len(line)]))
+        offset += len(line) + 1
+    return rows
 
 
 def display_rows(text, columns):
-    rows = []
-    for line in text.expandtabs(4).splitlines():
-        if len(line) <= columns:
-            rows.append(line)
-        else:
-            # Wrap at an operator, delimiter or space, avoiding broken names
-            # such as selection.x and std::uint64_t wherever possible.
-            while len(line) > columns:
-                boundaries = [match.end() for match in re.finditer(r"\s+|[,;(]|<<|>>|\|=|=", line[:columns])
-                              if match.end() > 8]
-                boundary = boundaries[-1] if boundaries else columns
-                rows.append(line[:boundary])
-                line = "    " + line[boundary:]
-            rows.append(line)
-    return rows
+    return [row for _, row, _ in source_rows(text, columns)]
 
 
 def cutaway(seconds):
@@ -148,47 +203,87 @@ def cutaway(seconds):
     return start, end
 
 
-def overlay(work, excerpt, width, height, seconds):
+def overlay(work, excerpt, width, height, seconds, *, native=False, interval=None):
     font = prepare_font(work)
     portrait = height > width
-    panel_width = int(width * (0.78 if portrait else 0.75))
-    x = int(width * (0.07 if portrait else 0.12))
-    size = 39 if portrait else 31
-    row_height = int(size * 1.28)
-    header_height = 54 if portrait else 46
-    rows = display_rows(excerpt["text"], int((panel_width - 44) / (size * 0.49)))
-    if not rows:
-        return []
-    visible_rows = min(7, max(3, len(rows)))
-    panel_height = header_height + visible_rows * row_height + 24
-    y = (height - panel_height) // 2
-    start, end = cutaway(seconds)
-    typing_end = start + (end - start) * 0.76
-    steps = sum(len(row) + 1 for row in rows)
-    per_character = (typing_end - start) / max(1, steps)
+    unit = min(width, height) / 270
+    size = round(unit * (11.5 if portrait else 11))
+    x = round(unit * (28 if portrait else 24 if native else 121))
+    right = width * (0.88 if portrait else 0.97)
+    advance = .49 if font == "Consolas" else .55
+    columns = max(12, int((right - x) / (size * advance)) - 1)
+    rows = source_rows(excerpt["text"], columns, excerpt["line"])
+    row_height = round(size * 1.28)
+    # Reserve room for two lines of narration, even during the typing shot.
+    top = round(height * (.18 if portrait else .19))
+    bottom = round(height * (.56 if portrait else .73))
+    visible = max(1, (bottom - top) // row_height)
+    y = top + max(0, (bottom - top - min(visible, len(rows)) * row_height) // 2)
+    start, end = interval or cutaway(seconds)
     events = []
 
-    def event(layer, begin, end, tags, content):
-        if motion_text.timestamp(begin) != motion_text.timestamp(end):
-            events.append(f"Dialogue: {layer},{motion_text.timestamp(begin)},{motion_text.timestamp(end)},Editor,,0,0,0,,{{{tags}}}{content}")
+    def event(layer, begin, finish, tags, content):
+        if motion_text.timestamp(begin) != motion_text.timestamp(finish):
+            events.append(f"Dialogue: {layer},{motion_text.timestamp(begin)},{motion_text.timestamp(finish)},Editor,,0,0,0,,{{{tags}}}{content}")
 
-    event(0, start, end, r"\an7\pos(0,0)\bord0\c&H001E1916&\p1",
-          f"m 0 0 l {width} 0 l {width} {height} l 0 {height}")
-    event(1, start, end, rf"\an7\pos({x + 20},{y + 10})\fs{int(size * 0.80)}\c&H0089C7FF&",
-          motion_text.escape_text(Path(excerpt["path"]).name))
-    elapsed = start
-    row_tags = rf"\an7\pos({x + 20},{y + header_height})\fs{size}\q2"
-    for index, row in enumerate(rows):
-        completed = [colored_prefix(previous, len(previous)) for previous in rows[max(0, index - visible_rows + 1):index]]
-        # A partial line gains characters at the original source position;
-        # completed lines remain visible and eventually scroll out of view.
-        for count in range(len(row) + 1):
-            text = r"\N".join(completed + [colored_prefix(row, count) + r"{\c&H0089C7FF&}▌"])
-            next_time = elapsed + per_character
-            event(2, elapsed, next_time, row_tags, text)
-            elapsed = next_time
-    text = r"\N".join(colored_prefix(row, len(row)) for row in rows[-visible_rows:])
-    event(2, typing_end, end, row_tags, text)
+    def label(value, left, top, px, role="normal", limit=36):
+        if len(value) > limit:
+            value = "…" + value[1-limit:]
+        event(0, start, end, rf"\an4\pos({round(left*unit)},{round(top*unit)})\fs{round(px*unit)}\q2",
+              color(role) + motion_text.escape_text(value))
+
+    file = Path(excerpt["path"]).name
+    if not native:
+        # The two MCP frames have a compact tab bar on phones and a project
+        # rail on desktop. Only display repository-relative names.
+        if portrait:
+            label("FarmingGame", 22, 11, 10)
+            label(file, 18, 33, 9.5, "normal", 20)
+            label("C++   |   UTF-8", 15, 471, 8, "comment")
+        else:
+            label("FarmingGame", 18, 7.5, 8.5)
+            label("CMake  /  Debug", 312, 7.5, 7.5, "comment")
+            label("Project", 21, 24, 8)
+            folders = Path(excerpt["path"]).parts[:-1] or ("src", "game")
+            for i, folder in enumerate(("FarmingGame", *folders[-2:])):
+                label(folder, 30+i*4, 40+i*14, 7.5, "normal", 14)
+            label(file, 41, 86, 7, "normal", 14)
+            label(file, 112, 23, 7.5, "normal", 21)
+            label("CMake", 13, 264, 7, "comment")
+            label("C++    UTF-8    LF    Spaces: 4", 343, 264, 7, "comment")
+    # Render one row at a time. Completed rows are reused until they scroll
+    # rather than duplicating the whole snippet for each character.
+    typing_end = start + (end - start) * .68
+    total = sum(len(row) + 1 for _, row, _ in rows)
+    per_char = (typing_end - start) / total
+    begins = [start]
+    for _, row, _ in rows:
+        begins.append(begins[-1] + (len(row) + 1) * per_char)
+    begins[-1] = typing_end
+
+    for index, (number, row, roles) in enumerate(rows):
+        # Split the lifetime of each row only at a change in vertical position.
+        cuts = [index] + list(range(max(index + 1, visible), min(index + visible, len(rows))))
+        for n in cuts:
+            slot = index - max(0, n + 1 - visible)
+            top = y + row_height * slot
+            until = begins[max(n+1, visible)] if max(n+1, visible) < len(rows) else end
+            if number is not None:
+                event(1, begins[n], until, rf"\an9\pos({x-round(9*unit)},{top+round(size*.12)})\fs{round(size*.75)}",
+                      color("comment") + str(number))
+            tags = rf"\an7\pos({x},{top})\fs{size}\q2"
+            if n == index:
+                # Quantize to actual video frames, never thousands of invisible glyph events.
+                steps = max(1, min(len(row)+1, round((begins[n+1]-begins[n])*60)))
+                for j in range(steps):
+                    a = begins[n] + (begins[n+1]-begins[n])*j/steps
+                    b = begins[n] + (begins[n+1]-begins[n])*(j+1)/steps
+                    count = round(len(row) * j / steps)
+                    event(2, a, b, tags, colored_prefix(row, count, roles) + color("function") + "▌")
+            begin = begins[n+1] if n == index else begins[n]
+            if begin < until:
+                event(2, begin, until, tags, colored_prefix(row, len(row), roles))
+
     ass = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}

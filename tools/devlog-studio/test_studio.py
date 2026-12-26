@@ -13,6 +13,7 @@ import studio
 import voice
 import drama
 import code_motion
+import clion_capture
 
 
 class StudioTests(unittest.TestCase):
@@ -100,7 +101,9 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(motion_text.subtitles(work, scene["subtitles"], 1080, 1920),
                              ["ass=filename=subtitles.ass:fontsdir=fonts"])
             script = (work / "subtitles.ass").read_text(encoding="utf-8")
-            self.assertIn("0:00:00.25,0:00:02.50", script)
+            cues = [line.split(",")[1:3] for line in script.splitlines() if line.startswith("Dialogue:")]
+            self.assertEqual((cues[0][0], cues[-1][1]), ("0:00:00.25", "0:00:02.50"))
+            self.assertTrue(all(left[1] == right[0] for left, right in zip(cues, cues[1:])))
             self.assertIn("Every pixel gets a height.", script.replace(r"\N", " "))
         scene["id"] = "terrain"
         with self.assertRaises(ValueError):
@@ -123,8 +126,11 @@ class StudioTests(unittest.TestCase):
                     self.assertNotIn(project["scenes"][0]["text"], captions)
             motion_text.subtitles(work, project["scenes"][1]["subtitles"], 1080, 1920)
             script = (work / "subtitles.ass").read_text(encoding="utf-8")
-            self.assertIn("0:00:00.00,0:00:01.00", script)
-            self.assertIn("0:00:01.00,0:00:03.00", script)
+            cues = [line for line in script.splitlines() if line.startswith("Dialogue:")]
+            self.assertEqual(cues[0].split(",")[1], "0:00:00.00")
+            self.assertEqual([row for row in cues if row.endswith("First")][-1].split(",")[2], "0:00:01.00")
+            self.assertEqual([row for row in cues if row.endswith("Second")][0].split(",")[1], "0:00:01.00")
+            self.assertEqual(cues[-1].split(",")[2], "0:00:03.00")
 
     def test_smooth_caption_fades_in_without_a_box(self):
         project = studio.new_project()
@@ -136,8 +142,14 @@ class StudioTests(unittest.TestCase):
             script = (work / "subtitles.ass").read_text(encoding="utf-8")
             self.assertIn("Style: Subtitle,Inter,", script)
             self.assertIn(",1,4,2,2,", script)
-            self.assertIn(r"\fad(180,0)", script)
-            self.assertIn(r"\fad(80,0)", script)
+            self.assertIn(r"\fade(255,116,116,0,40,40,40)", script)
+            self.assertIn(r"\fad(50,0)", script)
+            moves = list(motion_text.subtitle_motion("smooth", 500, 900, 72, 0, 100, False))
+            self.assertEqual([a for a, b, _ in moves], [0, 4, 8, 12, 16, 20])
+            self.assertIn(r"\move(500,928,500,917", moves[0][2])
+            self.assertEqual(moves[-1], (20, 100, r"\pos(500,900)"))
+            self.assertEqual(list(motion_text.subtitle_motion("smooth", 500, 900, 72, 0, 6, False)),
+                             [(0, 6, r"\pos(500,900)")])
             self.assertTrue((work / "fonts" / "Inter-Bold.ttf").is_file())
             previous = {"seconds": 1, "subtitles": [[0, 1, "This is a world."]]}
             motion_text.subtitles(work, captions, 1080, 1920, previous=previous)
@@ -182,13 +194,78 @@ class StudioTests(unittest.TestCase):
             script = (work / "code.ass").read_text(encoding="utf-8")
             self.assertIn("tile_model.h", script)
             self.assertNotIn(excerpt["commit"][:7], script)
-            self.assertIn("m 0 0 l 1080 0 l 1080 1920 l 0 1920", script)
+            self.assertIn("FarmingGame", script)
+            self.assertIn("UTF-8", script)
             start, end = code_motion.cutaway(3)
             self.assertGreater(start, 0)
             self.assertLess(end, 3)
             self.assertIn("▌", script)
             self.assertGreater(script.count("Dialogue:"), 30)
             self.assertIn("static_cast", script)
+
+    def test_syntax_survives_wrap_and_typing(self):
+        text = ('#include <vector>\nconstexpr auto count = 0xffU;\n'
+                'std::vector<Unit> units; /* this is\nstill a comment */\n'
+                'if (unit.active) unit.draw("look // here", 1.5e-2f);\n'
+                'auto s = R"tag(quoted " // here)tag";')
+        colors = code_motion.syntax(text)
+        for token, role in (("#include", "directive"), ("constexpr", "keyword"), ("0xffU", "number"),
+                            ("std", "namespace"), ("Unit", "type"), ("active", "member"),
+                            ("draw", "function"), ("still a comment", "comment"), ("1.5e-2f", "number"),
+                            ("// here", "string"), ('quoted " //', "string")):
+            start = text.index(token)
+            self.assertEqual(set(colors[start:start + len(token)]), {role})
+        rows = code_motion.source_rows(text, 18, 30)
+        self.assertEqual([number for number, _, _ in rows if number], list(range(30, 36)))
+        self.assertTrue(all(len(line) <= 18 for _, line, _ in rows))
+        self.assertIn(code_motion.color("function"), code_motion.colored_prefix("draw(p)", 2))
+        self.assertIn(r"\{", code_motion.colored_prefix("{", 1))
+        self.assertTrue(any("here" in row and roles[row.index("here")] == "string" for _, row, roles in rows))
+
+    @unittest.skipUnless(clion_capture.os.name == "nt", "Windows LightEdit capture")
+    def test_private_titles_removed_without_cropping_ide(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("CLion capture needs Pillow")
+        for size in ((1280, 720), (720, 1280)):
+            frame = Image.new("RGB", size, (30, 31, 34))
+            private = (255, 0, 255)
+            frame.putpixel((size[0]//2, 20), private)
+            frame.putpixel((size[0]-60, 53), private)
+            frame.putpixel((size[0]-10, 28), (100, 120, 140))
+            frame.putpixel((size[0]-8, size[1]-10), (110, 125, 140))
+            result = clion_capture.sanitize(frame, 1, "wind.cpp")
+            self.assertEqual(result.size, size)
+            self.assertNotIn(private, {rgb for _, rgb in result.getcolors(65536)})
+            self.assertEqual(result.getpixel((size[0]-10, 28)), (100, 120, 140))
+            self.assertEqual(result.getpixel((size[0]-8, size[1]-10)), (110, 125, 140))
+
+    def test_full_editor_and_unavailable_clion(self):
+        excerpt = {"path": "src/game/test.cpp", "line": 31, "text": "auto p = unit.pos();"}
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            for w, h in studio.FORMATS.values():
+                with patch.object(clion_capture, "executable", return_value=Path("clion")), \
+                     patch.object(clion_capture, "capture", return_value=work / "window.png"):
+                    filters, native = studio.editor_filters(work, excerpt, w, h, 5, threading.Event())
+                self.assertTrue(native)
+                self.assertIn(f"scale={w}:{h}", filters[3])
+                self.assertNotIn("crop", filters[3])
+                self.assertNotIn("FarmingGame", (work / "code.ass").read_text(encoding="utf-8"))
+                with patch.object(clion_capture, "executable", return_value=Path("clion")), \
+                     patch.object(clion_capture, "capture", side_effect=RuntimeError("busy")), \
+                     self.assertWarns(UserWarning):
+                    filters, native = studio.editor_filters(work, excerpt, w, h, 5, threading.Event(),
+                                                           subtitles=["ass=filename=subtitles.ass"])
+                self.assertFalse(native)
+                self.assertTrue(filters[1].is_file())
+                self.assertEqual(filters[1].name, "ide-tall.png" if h > w else "ide-wide.png")
+                self.assertLess(filters[3].index("code.ass"), filters[3].index("subtitles.ass"))
+            with patch.object(clion_capture, "executable", return_value=Path("clion")), \
+                 patch.object(clion_capture, "capture", side_effect=InterruptedError):
+                with self.assertRaises(studio.Cancelled):
+                    studio.editor_filters(work, excerpt, 1080, 1920, 4, threading.Event())
 
     def test_voice_settings_and_reactions(self):
         self.assertEqual(voice.script("he he he"), "[chuckle]")

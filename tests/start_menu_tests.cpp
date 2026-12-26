@@ -440,11 +440,9 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     draw();
     click(menu,910,490,true);
     finishVisit();
+    for (int i=0;i<80;++i) menu.update(.05);
+    draw();
     key(menu,SDL_SCANCODE_ESCAPE);
-    key(menu,SDL_SCANCODE_RETURN);
-    for (int i=0;i<60;++i) menu.update(.05);
-    key(menu,SDL_SCANCODE_RETURN);
-    key(menu,SDL_SCANCODE_RETURN);
     key(menu,SDL_SCANCODE_ESCAPE);
     key(menu,SDL_SCANCODE_ESCAPE);
     const auto storySaves=villages(dir);
@@ -524,7 +522,10 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
         require(start!=std::string::npos,"The village contains a chapter");
         std::istringstream in(data.substr(start));
         T saved;
-        require(saved.read(in) && saved.step==expected,"The expected chapter is saved with the village");
+        require(saved.read(in),"The saved chapter is valid");
+        if (saved.step!=expected) std::fprintf(stderr,"Expected step %d, got %d at station %d\n",
+                                               int(expected),int(saved.step),saved.station);
+        require(saved.step==expected,"The expected chapter is saved with the village");
         return saved;
     };
     std::unique_ptr<TileScene> village;
@@ -533,8 +534,26 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
         if (choice) key(*village,SDL_SCANCODE_RIGHT);
         key(*village,SDL_SCANCODE_RETURN);
     };
-    const auto walk=[&] {
-        for (int i=0;i<60;++i) village->update(.05);
+    const auto tick=[&](int count) {
+        for (int i=0;i<count;++i) village->update(.05);
+    };
+    const auto reach=[&] {
+        if (!village->handlesEscape()) advance();
+        for (int i=0;i<500 && !village->handlesEscape();++i) tick(1);
+        require(village->handlesEscape(),"The village pathfinder reaches the next clue");
+    };
+    const auto knock=[&](bool touch=false) {
+        tick(53);
+        if (touch) click(*village,455,504,true);
+        else key(*village,SDL_SCANCODE_SPACE);
+        tick(15);
+    };
+    const auto wire=[&](std::initializer_list<int> turns) {
+        for (int n:turns) {
+            for (int j=0;j<n;++j) advance();
+            key(*village,SDL_SCANCODE_RIGHT);
+        }
+        tick(15);
     };
     const auto draw=[&] {
         village->render(60);
@@ -555,14 +574,22 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     require(sm.chronicle==SceneManager::Following,"Resume the chronicle in the same scene");
     click(*village,480,470,true);
     require(!village->handlesEscape(),"The hero must reach the hall first");
-    walk();
-    advance();
-    require(village->handlesEscape(),"Arrival unlocks the first memory");
+    for (int i=0;i<100 && !village->handlesEscape();++i) tick(1);
+    require(village->handlesEscape(),"Reaching the town hall starts the prologue automatically");
     const auto opening=draw();
-    advance();
+    for (int i=0;i<10;++i) advance();
+    require(village->handlesEscape(),"Pressing Enter cannot bypass the first beat");
+    knock(true);
     state(T::Needle);
     const auto paused=read();
-    walk();
+    SDL_Event focus{};
+    focus.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+    village->handleEvent(focus);
+    tick(240);
+    require(read()==paused,"An unfocused window cannot skip the rest of a film");
+    focus.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+    village->handleEvent(focus);
+    tick(50);
     key(*village,SDL_SCANCODE_B);
     key(*village,SDL_SCANCODE_ESCAPE);
     require(!village->handlesEscape() && draw()!=opening,"Escape closes the dialogue in the village");
@@ -575,7 +602,7 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     sm.chronicle=SceneManager::Following;
     visit();
     advance();
-    advance();
+    tick(220);
     state(T::Order);
     require(!village->handlesEscape(),"The next clue requires the real marshal");
     // Select a group around the hall, then use the normal attack orders
@@ -599,14 +626,12 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
         advance();
         require(!village->handlesEscape(),"Scouting cannot skip a boss encounter");
         click(*village,480,249);
-        for (int i=0;i<60 && !village->handlesEscape();++i) {
-            for (int n=0;n<6;++n) village->update(.05);
-            advance();
-        }
+        for (int i=0;i<360 && !village->handlesEscape();++i) tick(1);
         require(village->handlesEscape(),"A squad approaching the boss unlocks its memory");
     };
     meetBoss();
-    advance();
+    require(village->combatMusic(),"The beam brings in combat music");
+    knock();
     state(T::Ray);
     advance();
     advance();
@@ -616,27 +641,35 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     advance(1);
     state(T::Repeat);
     advance();
-    advance();
-    state(T::Truce);
+    knock();
+    require(state(T::Truce).allies()==1,"The Marshal lays down his arms");
     advance();
     require(!village->handlesEscape(),"Return to the map to find Brummfels");
     meetBoss();
     advance();
     advance(1);
     state(T::Rattle);
-    advance();
+    knock();
+    require(state(T::Brother).allies()==2,"Brummfels calls off the second army");
     advance();
     state(T::Descent);
-    advance();
-    for (int i=0;i<6 && !village->handlesEscape();++i) {
-        walk();
-        advance();
-    }
-    require(village->handlesEscape(),"The same hero returns from Brummfels to his mine");
+    reach();
     advance();
     state(T::Workshop);
-    advance();
-    advance();
+    reach();
+    const auto pump=draw();
+    key(*village,SDL_SCANCODE_SPACE);
+    SDL_Event release{};
+    release.type=SDL_EVENT_KEY_UP;
+    release.key.scancode=SDL_SCANCODE_SPACE;
+    tick(6);
+    village->handleEvent(release);
+    require(state(T::Workshop).found()==0,"Releasing the brake early cannot recover a fragment");
+    key(*village,SDL_SCANCODE_SPACE);
+    tick(39);
+    require(draw()!=pump,"Brake pressure builds while holding");
+    village->handleEvent(release);
+    tick(15);
     require(state(T::Memory).memories==2,"The mine reveals the steam pump before other machines");
     key(*village,SDL_SCANCODE_ESCAPE);
     village.reset();
@@ -645,27 +678,51 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     advance();
     require(state(T::Workshop).found()==1,"Resume a memory without duplicating its fragment");
     for (int i=0;i<3;++i) {
-        advance();
-        walk();
-        advance();
-        require(village->handlesEscape(),"The village pathfinder reaches the next clue");
-        advance();
+        reach();
+        draw();
+        // Inspect the checkpoint of the machine we actually reached, in any order.
+        SDL_Event save{};
+        save.type=SDL_EVENT_WINDOW_FOCUS_LOST;
+        village->handleEvent(save);
+        save.type=SDL_EVENT_WINDOW_FOCUS_GAINED;
+        village->handleEvent(save);
+        const auto station=state(T::Workshop).station;
+        if (station==0) {
+            click(*village,808,146,true);
+            key(*village,SDL_SCANCODE_RIGHT);
+            wire({1,1,1});
+        } else if (station==2) wire({1,2,1,2,1,0});
+        else {
+            require(station==3,"Only the tape recorder is left");
+            tick(76);
+            advance();
+            require(state(T::Workshop).found()==i+1,"Forward playback repeats the clue");
+            tick(76);
+            click(*village,602,505,true);
+            key(*village,SDL_SCANCODE_2);
+            key(*village,SDL_SCANCODE_4);
+            key(*village,SDL_SCANCODE_1);
+            tick(15);
+        }
         require(state(T::Memory).found()==i+2,"A new site contributes exactly one fragment");
         advance();
     }
     require(state(T::Workshop).found()==4,"Four village sites unlock the generator");
-    advance();
-    walk();
-    advance();
+    reach();
     advance();
     state(T::Door);
     for (auto next:{T::Record,T::Hands,T::Revision,T::Brake,T::Watch,T::Flood,T::Valley,T::Consent}) {
         advance();
         state(next);
+        if (next==T::Watch || next==T::Consent) {
+            require(!village->handlesEscape(),"The radio call moves between the real tower and the depot");
+            reach();
+        }
     }
     const auto consent=draw();
     advance();
     state(T::Refusal);
+    tick(24);
     require(draw()!=consent,"The writing machine completes the player's refusal");
     key(*village,SDL_SCANCODE_ESCAPE);
     village.reset();
@@ -686,7 +743,9 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     advance();
     advance(1);
     state(T::Latch);
-    advance();
+    const auto latch=read();
+    draw();
+    wire({1,2,2,1,2,2});
     state(T::Gate);
     advance();
     state(T::Choice);
@@ -695,6 +754,22 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
     state(T::Silence);
     const auto silence=draw();
     village.reset();
+    for (const auto size:{SDL_Point{375,667},SDL_Point{1440,405}}) {
+        Screen other(size.x,size.y);
+        std::ofstream(path)<<latch;
+        village=std::make_unique<TileScene>(other.renderer,sm,region);
+        advance();
+        village->render(60);
+        const auto unlit=other.sample();
+        const bool phone=size.x==375;
+        click(*village,phone?217:940,phone?235:109);
+        village->render(60);
+        require(unlit!=other.sample(),"The first elbow responds inside the portrait and ultrawide stage");
+        key(*village,SDL_SCANCODE_RIGHT);
+        wire({2,2,1,2,2});
+        state(T::Gate);
+        village.reset();
+    }
     std::ofstream(path)<<choice;
     visit();
     advance();

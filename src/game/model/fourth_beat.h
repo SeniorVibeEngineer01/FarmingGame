@@ -35,6 +35,7 @@ struct FourthBeat {
         if (step<Shaft) return Marshal;
         if (step<Descent) return Golem;
         if (step==Descent) return Mine;
+        if (step==Watch || step==Flood || step==Valley) return Tower;
         if (inLab()) return std::array{Hall,Mine,Tower,Barracks,Depot}[station];
         return Depot;
     }

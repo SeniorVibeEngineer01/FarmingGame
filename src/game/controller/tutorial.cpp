@@ -85,7 +85,7 @@ Tutorial::Tutorial(SDL_Renderer* r, const WorldModel& world, Camera start, const
         {i18n::tr("Die letzte Schlacht"), i18n::tr("Faellt dein Rathaus, entscheidet die Lage ueber das Schicksal des Helden."),
          i18n::tr("NEU BEGINNEN sichert den alten Stand und startet nur dieses Gebiet neu.")},
         {i18n::tr("Der vierte Schlag"), i18n::tr("Im Dorfmenue schaltest du die Geschichte ein und aus."),
-         i18n::tr("Klicke aufs Buch oder druecke Enter. Die erste Spur liegt am Rathaus.")},
+         i18n::tr("Folge dem Herz zum Rathaus. Antworte beim vierten Schlag mit Leertaste oder Tippen.")},
         {i18n::tr("Du bist bereit"), i18n::tr("FERTIG bringt dich zurueck. Waehle auf der Weltkarte ein Gebiet."),
          i18n::tr("Mit DORFMENUE und WELTKARTE verlaesst du das Dorf wieder.")}
     });

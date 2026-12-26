@@ -145,6 +145,8 @@ void TileScene::registerBuilding(const IsoBases::Placement& building) {
 }
 
 void TileScene::handleEvent(SDL_Event& event) {
+    if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) storyPaused=true;
+    if (event.type==SDL_EVENT_WINDOW_FOCUS_GAINED) storyPaused=false;
     if (!reading) cameraPan.handleEvent(event,sceneManager.settings.camera);
     // Touches have their own controls; ignore SDL's duplicate mouse events here.
     if (((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP)
@@ -740,7 +742,10 @@ void TileScene::drawUnitMarkers() {
 }
 
 bool TileScene::combatMusic() const {
-    if (finished() || reading) return false;
+    if (finished()) return false;
+    if (reading) return !legacyTale && ((tale->step>=FourthBeat::Order && tale->step<=FourthBeat::Clash) ||
+        tale->step==FourthBeat::Stomp || tale->step==FourthBeat::Rattle ||
+        (tale->step>=FourthBeat::Wheel && tale->step<=FourthBeat::Loop) || tale->step==FourthBeat::Latch);
     if (skeleton.playerInCombat()) return true;
     for (std::size_t i=0;i<allyOrders.size();++i) {
         const auto& order=allyOrders[i];
@@ -773,7 +778,7 @@ void TileScene::updateVillage(double dt) {
 
 void TileScene::update(double dt) {
     if (reading) {
-        if (memory) memory->update(dt,*tale);
+        if (!storyPaused && memory->update(dt,*tale)) respond(0);
         return;
     }
     if (finished()) {
@@ -853,6 +858,12 @@ void TileScene::update(double dt) {
         }
     }
     if (captureScene.empty()) MapViewport{winW,winH}.limitVillage(camera,tileModel);
+    if (storyFrame && !storyPaused && sceneManager.chronicle==SceneManager::Following && !down &&
+        !panel.active() && !dragStart && !panStart && !mouse.isPinching() && noticeTime<=0) {
+        storyClock=std::fmod(storyClock+float(dt),.8f);
+        if (!objective().ready) storyDismissed=false;
+        else if (!storyDismissed && (!tale || !tale->ended())) followStory(winW,winH);
+    }
 }
 
 bool TileScene::prepareCapture(std::string_view scene, int fps) {
@@ -1180,7 +1191,7 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
             if (const auto aim=worker.lampTarget(upgrades,tileModel))
                 light.headlamp(worker,workerFoot(worker.position),workerFoot(*aim),camera.zoom);
         }
-        if (fallFrame>0) {
+        if (fallFrame>0 || reading) {
             campArt.discardHealth();
             return 1.f;
         }
@@ -1197,8 +1208,8 @@ void TileScene::render(const double fps) {
     if (fallFrame>0) return renderFall(winW,winH);
     if (finished()) return renderEnding(winW,winH);
     if (overview) return renderOverview(winW,winH,fps);
-    renderVillage(winW,winH);
     if (reading) return drawStory(winW,winH);
+    renderVillage(winW,winH);
 #if GAME_MOBILE
     joystick.updateLayout(static_cast<float>(winW), static_cast<float>(winH));
     if (!panel.active()) joystick.render(renderer);

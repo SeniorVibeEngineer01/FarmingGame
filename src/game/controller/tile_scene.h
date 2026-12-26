@@ -103,9 +103,9 @@ private:
     // The chronicle belongs to this village, including while its hints are hidden.
     std::optional<FourthBeat> tale, legacyTale;
     std::unique_ptr<StoryMemory> memory;
-    decltype(actionIcons) book{nullptr,SDL_DestroyTexture}, storyFrame{nullptr,SDL_DestroyTexture};
-    bool reading=false, storySaveFailed=false;
-    int response=0;
+    decltype(actionIcons) book{nullptr,SDL_DestroyTexture}, pulse{nullptr,SDL_DestroyTexture}, storyFrame{nullptr,SDL_DestroyTexture};
+    bool reading=false, storySaveFailed=false, storyDismissed=false, storyPaused=false;
+    float storyClock=0;
     struct Objective {
         FourthBeat::Place place;
         SDL_FPoint foot;
@@ -120,6 +120,7 @@ private:
     bool storyClick(SDL_FPoint point,int w,int h);
     bool storyEvent(const SDL_Event& event,int w,int h);
     void drawStory(int w,int h);
+    void filmVillage(int w,int h,SDL_FRect stage);
     bool overview=false, backupFailed=false;
     Camera villageCamera;
     double saveClock=0, endingTime=0, fallFrame=0;

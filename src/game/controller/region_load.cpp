@@ -34,7 +34,12 @@ std::unique_ptr<TileScene> RegionLoad::update(SceneManager& scenes,double dt) {
         stage=Layout;
     } else if (stage==Layout) {
         village->populateVillage();
-        village->showOverview();
+        if (scenes.chronicle==SceneManager::Following && village->storyFrame && !village->tale &&
+            !village->finished()) {
+            int w,h;
+            SDL_GetRenderOutputSize(renderer,&w,&h);
+            village->followStory(w,h);
+        } else village->showOverview();
         goal=.47f;
         stage=Ground;
     } else if (stage==Ground) {

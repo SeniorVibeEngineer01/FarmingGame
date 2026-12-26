@@ -2,6 +2,7 @@
 #include "game/i18n/language.h"
 #include "story_memory.h"
 #include "game/controller/map_camera.h"
+#include "game/view/defeat_shot.h"
 #include <sstream>
 #include <limits>
 
@@ -14,50 +15,93 @@ constexpr float stops[]{64,192,320,448,672};
 
 StoryMemory::StoryMemory(SDL_Renderer* r)
     : renderer(r),art(FigureAnimations::load(r,"assets/story_works.png"),SDL_DestroyTexture),
+      press(FigureAnimations::load(r,"assets/story_override.png"),SDL_DestroyTexture),
+      shaft(FigureAnimations::load(r,"assets/story_shaft.png"),SDL_DestroyTexture),
       hero(r),marshal(r,C::DarkMarshal),bee(r,C::Bee),golem(r,C::Guard) {
     hero.faceWhileIdle(1);
 }
 
-void StoryMemory::update(double dt,const Tale& tale) {
-    if (last!=tale.step) {
-        age=0;
-        last=tale.step;
-        if (last==Tale::Clash || last==Tale::Repeat || last==Tale::Rattle)
-            hero.playAttack(false,{1,0},1.35f);
-    }
+void StoryMemory::begin(const Tale& tale,bool importing) {
+    trial.begin(tale,importing);
+    if (tale.step==Tale::Clash || tale.step==Tale::Repeat || tale.step==Tale::Rattle)
+        contact=hero.playAttack(false,{1,0},1.35f);
+}
+
+bool StoryMemory::update(double dt,const Tale& tale) {
     const float elapsed=std::clamp(float(dt),0.f,.25f);
     clock+=elapsed;
-    const float takeoff=tale.step==Tale::Ray?.55f:.38f;
-    if ((tale.step==Tale::Ray || tale.step==Tale::Stomp) && age<takeoff && age+elapsed>=takeoff)
+    if ((tale.step==Tale::Order || tale.step==Tale::Stomp) && trial.success>0 && !hero.isJumping())
         hero.jump();
-    age+=elapsed;
+    trial.tick(elapsed);
     hero.update(elapsed,0,0,0);
     for (auto* actor:{&marshal,&bee,&golem}) actor->update(elapsed);
+    if (trial.task!=StoryTrial::Film) return trial.success>=.65f;
+    const auto length=std::char_traits<char>::length(i18n::tr(tale.line().words));
+    return trial.age>=std::clamp(1.5f+length/18.f,4.5f,11.f);
 }
 
 void StoryMemory::draw(SDL_FRect box,const Tale& tale) {
-    if (!art || box.w<=0) return;
+    if (!art || box.w<=0 || box.h<=0) return;
+    const float age=trial.age;
     const SDL_Rect clip{int(box.x),int(box.y),int(box.w),int(box.h)};
     SDL_SetRenderClipRect(renderer,&clip);
-    // The four cradles are arranged by sibling, not by the dates of the machines.
-    if (tale.step==Tale::Scar || tale.step==Tale::Memory || (tale.step==Tale::Repeat && age>=1.35f)) {
-        constexpr float cradle[]{44,194,119,269};
-        const bool memory=tale.step==Tale::Memory;
-        const float t=std::min(age/3.f,1.f);
-        const float width=(memory?140.f:320.f)-std::round(20*t*(2-t));
-        const float height=std::round(width/3);
-        const float center=memory?cradle[tale.station]:160;
-        const SDL_FRect src{std::clamp(center-width/2,0.f,320-width),896+58-height/2,width,height};
-        SDL_RenderTexture(renderer,art.get(),&src,&box);
+    const float push=DefeatShot::sample(DefeatShot::zoom,age*8);
+    const float pan=DefeatShot::sample(DefeatShot::pan,age*5);
+    // Keep pixels square on wide and tall displays. Move the lens, not
+    // individual actors, so the end of a beam stays glued to its target.
+    const auto insert=[&](SDL_FRect source,float x,float y,float zoom) {
+        const float k=std::max(box.w/source.w,box.h/source.h)*zoom;
+        const float width=box.w/k,height=box.h/k;
+        const SDL_FRect crop{source.x+std::clamp(x-width*.5f,0.f,std::max(0.f,source.w-width)),
+                             source.y+std::clamp(y-height*.5f,0.f,std::max(0.f,source.h-height)),width,height};
+        SDL_RenderTexture(renderer,art.get(),&crop,&box);
+    };
+    if (press && (tale.step==Tale::Consent || tale.step==Tale::Refusal || tale.step==Tale::Blank)) {
+        const int frame=tale.step==Tale::Consent?0:std::min(15,int(age/.11f));
+        const float k=std::max(box.w/240,box.h/96)*(1.f+.12f*push);
+        const SDL_FRect src{240.f*(frame%4),96.f*(frame/4),240,96};
+        const SDL_FRect dst{box.x+(box.w-240*k)/2,box.y+(box.h-96*k)/2,240*k,96*k};
+        SDL_RenderTexture(renderer,press.get(),&src,&dst);
         SDL_SetRenderClipRect(renderer,nullptr);
         return;
     }
-    const float s=box.w/320;
+    if (tale.step==Tale::Scar || tale.step==Tale::Memory || tale.step==Tale::Hands ||
+        (tale.step==Tale::Repeat && age>=1.35f)) {
+        constexpr float cradle[]{44,194,119,269};
+        const bool memory=tale.step==Tale::Memory || tale.step==Tale::Hands;
+        const float center=tale.step==Tale::Memory?cradle[tale.station]:44.f;
+        insert({0,896,320,128},memory?std::lerp(160.f,center,pan):150+20*pan,
+               62,memory?1.15f+push:1+.16f*push);
+        SDL_SetRenderClipRect(renderer,nullptr);
+        return;
+    }
     const bool lab=tale.inLab(), lift=tale.step>=Tale::Shaft && tale.step<=Tale::Descent;
     const bool core=tale.step>=Tale::Door && tale.step!=Tale::Silence;
     const float cam=lab?std::clamp(stops[tale.station]-160,0.f,512.f):core?512:0;
+    const bool machine=lab && tale.station<Tale::generator;
+    const bool close=tale.step==Tale::Revision || tale.step==Tale::Loop;
+    // Pixelart MCP morgenhain-geschwister-26 / clash. Match the authored
+    // contact at frame 8 to the current flower hero's actual weapon clip.
+    static constexpr unsigned char rose[]{96,93,90,91,100,121,148,179,199,202,198,192,187,185,184,184};
+    static constexpr unsigned char cloak[]{228,228,228,228,227,226,224,224,226,231,233,233,232,231,231,231};
+    static constexpr unsigned char focus[]{160,158,156,155,156,161,170,182,194,203,207,208,208,207,206,206};
+    static constexpr unsigned char height[]{0,0,0,0,1,2,3,2,0,0,0,0,0,0,0,0};
+    const bool dash=tale.step==Tale::Clash || tale.step==Tale::Repeat || tale.step==Tale::Rattle;
+    const auto at=[&](const auto& track) {
+        const float frame=age<contact?age*8/contact:8+(age-contact)*10;
+        return 255*DefeatShot::sample(track,frame);
+    };
+    const float zoom=dash?1.f+.42f*DefeatShot::sample(DefeatShot::pan,age*27):
+                     close?1.32f+push*.44f:1.f+push*(machine?.16f:.08f);
+    const float s=std::max(box.w/320,box.h/128)*zoom;
+    const float aim=machine?stops[tale.station]+(trial.task==StoryTrial::Wire?48:0):
+                      cam+(tale.step==Tale::Stomp?187.f:tale.step==Tale::Needle?143.f:160.f);
+    const float center=dash?at(focus):std::lerp(cam+160,aim,pan);
+    const float left=std::clamp(center-box.w/(2*s),0.f,
+                                std::max(0.f,(lab || core?832.f:320.f)-box.w/s));
+    const float top=std::clamp((close?54.f:dash?76.f:68.f)-box.h/(2*s),0.f,std::max(0.f,128-box.h/s));
     const auto point=[&](float x,float y) {
-        return SDL_FPoint{std::round(box.x+(x-cam)*s),std::round(box.y+(y-9)*s)};
+        return SDL_FPoint{std::round(box.x+(x-left)*s),std::round(box.y+(y-top)*s)};
     };
     const auto image=[&](SDL_FRect src,float x,float y) {
         const auto top=point(x,y);
@@ -65,8 +109,8 @@ void StoryMemory::draw(SDL_FRect box,const Tale& tale) {
         SDL_RenderTexture(renderer,art.get(),&src,&dst);
     };
     if (lab || core) {
-        if (cam<512) image({0,256,512,128},0,0);
-        if (cam>192) {
+        if (left<512) image({0,256,512,128},0,0);
+        if (left+box.w/s>512) {
             image({0,384,320,128},512,0);
             image({0,float(512+32*(int(clock/.14f)%8)),32,32},656,35);
         }
@@ -74,9 +118,10 @@ void StoryMemory::draw(SDL_FRect box,const Tale& tale) {
 
     const bool group=lift || core || tale.ended();
     const float home=lab?stops[tale.station]-38:cam+(group?113.f:96.f);
-    const auto foot=point(home,108);
-    const auto foe=point(cam+(group?181.f:228.f),106);
-    const auto rock=point(cam+266,107);
+    const float dashX=tale.step==Tale::Rattle?at(rose)+38:at(rose);
+    const auto foot=dash?point(dashX,108-at(height)):point(home,108);
+    const auto foe=dash?point(tale.step==Tale::Rattle?83:at(cloak),106):point(cam+(group?181.f:228.f),106);
+    const auto rock=point(cam+(tale.step==Tale::Descent?238.f:266.f),107);
     const auto actor=[&](StrategySprites::Atlas& atlas,C::Kind kind,SDL_FPoint anchor,bool attacking) {
         C::Entity e;
         e.kind=kind;
@@ -86,9 +131,16 @@ void StoryMemory::draw(SDL_FRect box,const Tale& tale) {
         StrategySprites::UnitMotion motion;
         motion.heading={(kind==C::Bee && tale.step!=Tale::Needle) || (kind==C::DarkMarshal && lift) ? 1.f:-1.f,0};
         if (kind==C::Guard) motion.look=TroopLook::Brummfels;
-        if (attacking && age<1.6f) {
+        // The wind-up follows the third pulse. The input releases the
+        // attack, placing the strike at the peak of the hero's jump.
+        const bool duel=tale.step==Tale::Order || tale.step==Tale::Stomp;
+        const float impact=kind==C::Guard?SkeletonEncounter::stompContact:.5f;
+        const float phase=duel?(trial.success>0?impact+(trial.success-.39f)/1.4f:
+            std::clamp((trial.beatTime()-1.15f)/1.25f,0.f,1.f)*(impact-.39f/1.4f)):
+            tale.step==Tale::Ray?.69f+age/1.4f:age/1.6f;
+        if (attacking && phase>0 && phase<1.f) {
             motion.clip=StrategySprites::UnitClip::Attack;
-            motion.phase=age/1.6f;
+            motion.phase=phase;
             motion.attackVariant=kind==C::DarkMarshal?3:0;
             motion.missed=!core;
             motion.attackTarget=core?point(672,51):SDL_FPoint{foot.x,foot.y-9*s};
@@ -98,11 +150,22 @@ void StoryMemory::draw(SDL_FRect box,const Tale& tale) {
     };
     if (group) actor(golem,C::Guard,rock,tale.step==Tale::Stomp || tale.step==Tale::Circuit);
     if (!lab && tale.step>=Tale::Order)
-        actor(marshal,C::DarkMarshal,foe,tale.step==Tale::Ray || tale.step==Tale::Signal);
+        actor(marshal,C::DarkMarshal,foe,tale.step==Tale::Order || tale.step==Tale::Ray || tale.step==Tale::Signal);
     if (tale.step>=Tale::Needle && !lab)
-        actor(bee,C::Bee,point(cam+(tale.step==Tale::Needle?201.f:49.f),82),false);
+        actor(bee,C::Bee,point(cam+(tale.step==Tale::Needle?201.f:tale.step==Tale::Descent?78.f:49.f),82),false);
     hero.render(renderer,foot.x-32*s,foot.y-58*s,2*s);
-    if (tale.step==Tale::Clash || tale.step==Tale::Repeat || tale.step==Tale::Rattle)
+    if (shaft && tale.step==Tale::Descent) {
+        const int frame=int(age/.07f)%12;
+        const SDL_FRect src{52.f*(frame%4),16+160.f*(frame/4),52,128};
+        const auto corner=point(0,0);
+        const float width=std::round(52*s);
+        for (bool right:{false,true}) {
+            const SDL_FRect edge{right?box.x+box.w-width:box.x,corner.y,width,std::round(128*s)};
+            SDL_RenderTextureRotated(renderer,shaft.get(),&src,&edge,0,nullptr,
+                                     right?SDL_FLIP_HORIZONTAL:SDL_FLIP_NONE);
+        }
+    }
+    if (dash)
         hero.renderImpact(renderer,foot,tale.step==Tale::Rattle?rock:foe,26,s);
     SDL_SetRenderClipRect(renderer,nullptr);
 }
@@ -117,27 +180,34 @@ struct Layout {
         top=hud.dock().h+10;
         toggle=hud.chronicle();
         s=std::clamp(std::min(w/720.f,h/480.f),1.f,1.8f);
-        const float width=std::min(w-16.f,850*s);
         const float pw=std::min(w-18.f,322*s);
         prompt={(w-pw)/2,h-44-41*s,pw,41*s};
-        const bool wide=w>=570 && h>=360;
-        const float picture=wide ? std::min(width*.36f,255*s) : h>=560 ? std::min(width-18,330.f) : 0;
-        const float extra=wide ? 0 : picture/3;
-        const float height=std::min(h-12.f,extra+178*s);
-        panel={(w-width)/2,h-height-8,width,height};
-        close={panel.x+width-49*s,panel.y+6*s,40*s,32*s};
-        scene={wide?panel.x+10*s:(w-picture)/2,panel.y+40*s,picture,picture/3};
-        const float offset=wide ? picture+21*s : 12*s;
-        text={panel.x+offset,panel.y+40*s+extra,width-offset-12*s,height-extra-89*s};
+        s=std::clamp(std::min(w/720.f,h/480.f),.76f,2.4f);
+        const float height=std::min(h*.52f,(w<520?204.f:166.f)*s);
+        // Keep the whole cast in the shot in portrait and on ultrawide monitors.
+        const float stage=std::min(h-height,w*.4f);
+        const float wide=std::min(float(w),3*stage);
+        scene={std::floor((w-wide)/2),std::floor((h-height-stage)/2),wide,stage};
+        panel={0,scene.y+stage,float(w),height};
+        close={w-51*s,panel.y+6*s,40*s,32*s};
+        const float inset=std::max(16*s,(w-740*s)/2);
+        text={inset,panel.y+37*s,w-inset*2,height-95*s};
+    }
+    SDL_FRect socket(int i,int cols) const {
+        const float side=std::floor(std::min({55*s,scene.h*.34f,scene.w/(cols+3)}));
+        const int row=i==-1?0:i==cols*2?(cols==3):i/cols;
+        const int col=i==-1?-1:i==cols*2?cols:i%cols;
+        return {std::round(scene.x+scene.w-(cols+1.35f-col)*side),
+                std::round(scene.y+scene.h*.5f+(row-1)*side),side,side};
+    }
+    SDL_FRect action(int i,int count) const {
+        const float width=std::min((panel.w-16*s)/count,count==1?524*s:310*s);
+        return {(panel.w-width*count)/2+i*width+2*s,panel.y+panel.h-54*s,width-4*s,45*s};
     }
     SDL_FRect marker(SDL_FPoint foot,float zoom,bool enemy) const {
         const SDL_FRect icon{foot.x-12*s,foot.y-(enemy?59:84)*zoom-29*s,24*s,24*s};
         if (icon.y<=top || icon.y+icon.h>=prompt.y) return {};
         return icon;
-    }
-    SDL_FRect answer(int index,int count) const {
-        const float width=(panel.w-16*s)/count;
-        return {panel.x+9*s+width*index,panel.y+panel.h-43*s,width-2*s,34*s};
     }
 };
 
@@ -151,6 +221,7 @@ StoryLine dialogue(const Tale& tale,bool importing) {
 
 void TileScene::loadStoryArt() {
     book.reset(FigureAnimations::load(renderer,"assets/chronicle.png"));
+    pulse.reset(FigureAnimations::load(renderer,"assets/story_beat.png"));
     storyFrame.reset(FigureAnimations::load(renderer,"assets/menu.png"));
 }
 
@@ -224,9 +295,9 @@ void TileScene::followStory(int w,int h) {
     if (!tale) tale.emplace();
     if (tale->exploring()) tale->station=goal.station;
     if (!memory) memory=std::make_unique<StoryMemory>(renderer);
-    memory->update(0,*tale);
+    memory->begin(*tale,legacyTale.has_value());
     reading=true;
-    response=0;
+    storyDismissed=false;
     cameraPan={};
     hovered.reset();
     dragStart.reset();
@@ -248,9 +319,9 @@ void TileScene::respond(int answer) {
         // Inspect the machine at this building.
         tale->choose(answer);
         if (returning || before!=tale->destination()) reading=false;
-        if (reading) memory->update(0,*tale);
+        if (reading) memory->begin(*tale,false);
     }
-    response=0;
+    storyDismissed=!reading && tale->step==Tale::Wake;
     skeleton.setTruces(tale->allies());
     storySaveFailed=!saveVillage();
 }
@@ -267,7 +338,7 @@ bool TileScene::storyClick(SDL_FPoint point,int w,int h) {
     if (!SDL_PointInRectFloat(&point,&layout.prompt)) {
         const auto goal=objective();
         const auto icon=layout.marker(workerFoot(goal.foot),camera.zoom,goal.enemy());
-        if (goal.ready || !book || !SDL_PointInRectFloat(&point,&icon)) return false;
+        if (goal.ready || !pulse || !SDL_PointInRectFloat(&point,&icon)) return false;
     }
     followStory(w,h);
     return true;
@@ -281,33 +352,86 @@ bool TileScene::storyEvent(const SDL_Event& event,int w,int h) {
         followStory(w,h);
         return true;
     }
-    if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) storySaveFailed=!saveVillage();
+    auto& trial=memory->trial;
+    const auto task=trial.task;
+    const bool brake=task==StoryTrial::Brake,wire=task==StoryTrial::Wire,tape=task==StoryTrial::Tape;
     const auto line=dialogue(*tale,legacyTale.has_value());
-    const int count=line.second ? 2 : 1;
+    const int count=wire?2*trial.columns:tape?4:line.second?2:1;
     const Layout layout(w,h);
-    if (key) {
-        if (event.key.scancode==SDL_SCANCODE_ESCAPE) reading=false;
-        else if (enter || event.key.scancode==SDL_SCANCODE_SPACE) respond(response);
-        else if (event.key.scancode==SDL_SCANCODE_LEFT || event.key.scancode==SDL_SCANCODE_RIGHT)
-            response=(response+1)%count;
+    const auto close=[&] {
+        if (trial.success>0) respond(0);
+        reading=false;
+        storyDismissed=true;
+    };
+    const auto choose=[&](int i) {
+        if (trial.success>0) return;
+        if (task==StoryTrial::Choice || task==StoryTrial::Film || (task==StoryTrial::Knock && i==1))
+            respond(i);
+        else trial.act(i);
+    };
+    if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST || event.type==SDL_EVENT_FINGER_CANCELED) {
+        trial.holding=false;
+        if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) storySaveFailed=!saveVillage();
+    } else if (key) {
+        const auto code=event.key.scancode;
+        if (code==SDL_SCANCODE_ESCAPE) close();
+        else if (enter || code==SDL_SCANCODE_SPACE) {
+            if (brake) trial.press();
+            else choose(trial.cursor);
+        } else if (code==SDL_SCANCODE_LEFT || code==SDL_SCANCODE_RIGHT)
+            trial.cursor=(trial.cursor+count+(code==SDL_SCANCODE_LEFT?-1:1))%count;
+        else if (wire && (code==SDL_SCANCODE_UP || code==SDL_SCANCODE_DOWN))
+            trial.cursor=(trial.cursor+trial.columns)%count;
+        else if (tape && code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_4) choose(code-SDL_SCANCODE_1);
+    } else if (brake && event.type==SDL_EVENT_KEY_UP) {
+        const auto code=event.key.scancode;
+        if (code==SDL_SCANCODE_RETURN || code==SDL_SCANCODE_KP_ENTER || code==SDL_SCANCODE_SPACE) choose(0);
     } else {
         SDL_FPoint point;
         const bool hover=event.type==SDL_EVENT_MOUSE_MOTION;
+        const bool down=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_FINGER_DOWN;
         if (hover) point={event.motion.x,event.motion.y};
-        else if (event.type==SDL_EVENT_MOUSE_BUTTON_UP && event.button.button==SDL_BUTTON_LEFT)
-            point={event.button.x,event.button.y};
-        else if (event.type==SDL_EVENT_FINGER_UP) point={event.tfinger.x*w,event.tfinger.y*h};
+        else if ((event.type==SDL_EVENT_MOUSE_BUTTON_UP || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN) &&
+                 event.button.button==SDL_BUTTON_LEFT) point={event.button.x,event.button.y};
+        else if (event.type==SDL_EVENT_FINGER_UP || event.type==SDL_EVENT_FINGER_DOWN)
+            point={event.tfinger.x*w,event.tfinger.y*h};
         else return true;
-        if (!hover && SDL_PointInRectFloat(&point,&layout.close)) reading=false;
-        for (int i=0;i<count;++i) {
-            const auto button=layout.answer(i,count);
+        if (!hover && !down && SDL_PointInRectFloat(&point,&layout.close)) close();
+        else if (brake && !hover && !down) choose(0);
+        else for (int i=0;i<count;++i) {
+            const auto button=wire?layout.socket(i,trial.columns):layout.action(i,count);
             if (!SDL_PointInRectFloat(&point,&button)) continue;
-            if (hover) response=i;
-            else respond(i);
+            trial.cursor=i;
+            if (down && brake) trial.press();
+            else if (!down && !hover) choose(i);
             break;
         }
     }
     return true;
+}
+
+// The surface shots borrow this village's light, weather and actual buildings.
+// The simulation and the player's free camera stay at the encounter checkpoint.
+void TileScene::filmVillage(int w,int h,SDL_FRect stage) {
+    const auto prior=camera;
+    const auto subject=projectFoot(tale->ended() || tale->step==Tale::Gate ? houses[0] : objective().foot);
+    const auto start=projectFoot(player->getFootPosition());
+    const float age=memory->trial.age;
+    const bool pull=tale->ended() || tale->step==Tale::Valley;
+    const bool radio=tale->step==Tale::Flood;
+    const float pan=DefeatShot::sample(DefeatShot::pan,age*7);
+    const float zoom=DefeatShot::sample(DefeatShot::zoom,age*8);
+    const float k=std::min(w/740.f,stage.h/315.f);
+    camera.zoom=std::clamp(k*std::lerp(1.1f,2.4f,radio?1.f:pull?1-zoom:zoom),.6f,Camera::maxZoom);
+    const float travel=tale->step==Tale::Wake?.6f*pan+.4f:1;
+    const auto hall=projectFoot(houses[0]);
+    const float sweep=radio?pan:tale->step==Tale::Valley?1.f:0.f;
+    const float x=std::lerp(start.x,subject.x,travel),y=std::lerp(start.y-22,subject.y-31,travel);
+    camera.offsetX=w*.5f-std::lerp(x,hall.x,sweep)*camera.zoom;
+    camera.offsetY=stage.y+stage.h*.53f-std::lerp(y,hall.y-31,sweep)*camera.zoom;
+    MapViewport{w,h}.limitVillage(camera,tileModel);
+    renderVillage(w,h);
+    camera=prior;
 }
 
 void TileScene::drawStory(int w,int h) {
@@ -326,12 +450,17 @@ void TileScene::drawStory(int w,int h) {
         font.drawText(std::round(box.x+(box.w-font.measureTextWidth(value))/2),
                       std::round(box.y+(box.h-font.lineHeight())/2),value,false);
     };
+    const auto signal=[&](SDL_FRect dst,int frame) {
+        const SDL_FRect src{float(frame%3*96),float(frame/3*32),32,32};
+        if (pulse) SDL_RenderTexture(renderer,pulse.get(),&src,&dst);
+    };
     if (!reading) {
         const auto box=panel.menuOpen ? layout.toggle : layout.prompt;
         button(box,SDL_PointInRectFloat(&pointer,&box));
         const float side=std::min(32*s,box.h-6);
         const SDL_FRect icon{box.x+6,box.y+(box.h-side)/2,side,side};
-        if (book) SDL_RenderTexture(renderer,book.get(),nullptr,&icon);
+        if (panel.menuOpen && book) SDL_RenderTexture(renderer,book.get(),nullptr,&icon);
+        else signal(icon,int(storyClock*10)%8);
         if (panel.menuOpen) {
             label(following?i18n::tr("STORY AUSBLENDEN"):i18n::tr("STORY EINBLENDEN"),
                   {box.x+side+10,box.y,box.w-side-14,box.h},ivory);
@@ -344,10 +473,10 @@ void TileScene::drawStory(int w,int h) {
             "HELD ZUR MINE SCHICKEN","HELD ZUM WACHTURM SCHICKEN","HELD ZUR KASERNE SCHICKEN",
             "HELD ZUM ERZLAGER SCHICKEN"};
         static_assert(std::size(names)==std::size(objectives));
-        std::string text=goal.ready ? i18n::format("LESEN   /   {0}",{i18n::tr(names[goal.place])}) :
+        std::string text=goal.ready ? i18n::format("FORTSETZEN   /   {0}",{i18n::tr(names[goal.place])}) :
             i18n::tr(objectives[goal.place]);
         if (!skeleton.remainingPlayerHealth()) text=i18n::tr("WARTE AUF DEN HELDEN");
-        if (tale && tale->ended()) text=i18n::tr("EPILOG LESEN");
+        if (tale && tale->ended()) text=i18n::tr("ZUM EPILOG");
         const std::string hint=storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):
             !goal.ready && goal.enemy()?i18n::tr("ZIEL ANZEIGEN"):
             tale && tale->exploring()?i18n::format("WERK NULL   /   {0} VON 4",{std::to_string(tale->found())}):i18n::tr("DER VIERTE SCHLAG");
@@ -355,16 +484,33 @@ void TileScene::drawStory(int w,int h) {
         label(text,{box.x+side+8,box.y+box.h*.46f,box.w-side-16,box.h*.46f},ivory);
         if (!goal.ready) {
             const auto marker=layout.marker(workerFoot(goal.foot),camera.zoom,goal.enemy());
-            if (book && marker.w>0)
-                SDL_RenderTexture(renderer,book.get(),nullptr,&marker);
+            if (marker.w>0) signal(marker,int(storyClock*10)%8);
         }
         return;
     }
     const auto line=dialogue(*tale,legacyTale.has_value());
     const SDL_FRect src{0,73,32,32};
+    if (tale->step==Tale::Wake || tale->step==Tale::Watch || tale->step==Tale::Flood ||
+        tale->step==Tale::Valley || tale->step==Tale::Gate || tale->step==Tale::Beacon)
+        filmVillage(w,h,layout.scene);
+    else {
+        SDL_SetRenderDrawColor(renderer,10,14,28,255);
+        SDL_RenderClear(renderer);
+        memory->draw(layout.scene,*tale);
+    }
     SDL_RenderTexture9Grid(renderer,storyFrame.get(),&src,4,4,4,5,s,&layout.panel);
-    memory->draw(layout.scene,*tale);
-    label(storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):i18n::tr(line.voice),
+    const auto& control=memory->trial;
+    std::string heading=i18n::tr(line.voice);
+    if (control.task==StoryTrial::Tape) {
+        heading+=control.error>0?i18n::tr("   /   NOCH EINMAL"):
+            control.age-control.started<StoryTrial::playback?i18n::tr("   /   MERKE DIE FOLGE"):
+            i18n::format("   /   RUECKWAERTS   {0} VON 4",{std::to_string(control.answered)});
+    }
+    if (control.task==StoryTrial::Knock) heading+=i18n::tr("   /   LEERTASTE ODER TIPPEN");
+    if (control.task==StoryTrial::Brake) heading+=i18n::tr("   /   BEI VIER HERZEN LOSLASSEN");
+    if (control.task==StoryTrial::Wire) heading+=i18n::tr("   /   PFEILE UND ENTER ODER TIPPEN");
+    if (tale->step==Tale::Truce || tale->step==Tale::Brother) heading+=i18n::tr("   /   BUENDNIS GESCHLOSSEN");
+    label(storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):heading,
           {layout.panel.x+8*s,layout.panel.y+6*s,layout.panel.w-61*s,30*s},mint);
     button(layout.close,false);
     label("X",layout.close,ivory);
@@ -385,13 +531,75 @@ void TileScene::drawStory(int w,int h) {
     }
     float y=layout.text.y+(layout.text.h-lines.size()*8*size)*.5f;
     for (const auto& words:lines) {
-        font.drawText(layout.text.x,std::round(y),words,false);
+        font.drawText(std::round((w-font.measureTextWidth(words))/2),std::round(y),words,false);
         y+=8*size;
     }
-    const int count=line.second?2:1;
-    for (int i=0;i<count;++i) {
-        const auto option=layout.answer(i,count);
-        button(option,response==i);
-        label(i18n::tr(i?line.second:line.first),option,response==i?gold:ivory);
+    const auto& trial=memory->trial;
+    const auto mode=trial.task;
+    const bool ready=trial.success>0;
+    const auto glow=[&](SDL_FRect box,int index,bool on) {
+        const float side=std::min(box.h-5*s,box.w*.22f);
+        const SDL_FRect dst{box.x+7*s+(side+2*s)*index,box.y+(box.h-side)/2,side,side};
+        signal(dst,on?3:0);
+    };
+    if (mode==StoryTrial::Wire) {
+        const int n=2*trial.columns;
+        auto start=layout.socket(-1,trial.columns),end=layout.socket(n,trial.columns);
+        const SDL_FRect plate{start.x-7*s,start.y-7*s,end.x+end.w-start.x+14*s,2*start.h+14*s};
+        SDL_RenderTexture9Grid(renderer,storyFrame.get(),&src,4,4,4,5,s,&plate);
+        signal(start,int(trial.age*10)%8);
+        signal(end,ready?3:0);
+        const unsigned power=trial.powered();
+        for (int i=0;i<n;++i) {
+            const auto part=layout.socket(i,trial.columns);
+            if (i==trial.cursor) button(part,true);
+            const SDL_FRect tile{power&(1u<<i)?64.f:32.f,0,32,32};
+            if (pulse) SDL_RenderTextureRotated(renderer,pulse.get(),&tile,&part,
+                                                90.0*trial.turns[i],nullptr,SDL_FLIP_NONE);
+        }
+        label(ready?i18n::tr("VERBUNDEN"):i18n::tr("VERBINDE DIE HERZEN DURCH ALLE TEILE"),
+              layout.action(0,1),ready?mint:gold);
+    } else if (mode==StoryTrial::Tape) {
+        const bool showing=trial.age-trial.started<StoryTrial::playback;
+        for (int i=0;i<4;++i) {
+            auto box=layout.action(i,4);
+            const bool on=showing?trial.light()==i:ready;
+            button(box,on || (!showing && i==trial.cursor));
+            glow(box,0,on);
+            label(std::to_string(i+1),box,on?mint:ivory);
+        }
+    } else if (mode==StoryTrial::Knock || mode==StoryTrial::Brake) {
+        const int count=line.second?2:1;
+        auto action=layout.action(0,count);
+        const bool brake=mode==StoryTrial::Brake;
+        const int light=trial.light();
+        button(action,trial.cursor==0);
+        // Keep the four sockets in view even on a narrow phone.
+        const float size=std::min((action.w-12*s)/7,action.h-7*s);
+        for (int i=0;i<4;++i) {
+            const bool lit=ready || light==i || (brake && i<light);
+            signal({action.x+5*s+i*size,action.y+(action.h-size)/2,size,size},lit?3:0);
+        }
+        action.x+=size*4+7*s;
+        action.w-=size*4+12*s;
+        const char* text=ready?i18n::tr("GESCHAFFT"):trial.error>0?i18n::tr("NOCHMAL"):
+            brake?(light==3?i18n::tr("LOSLASSEN"):i18n::tr("HALTEN")):
+            light==3?(tale->step==Tale::Order?i18n::tr("SPRINGEN"):i18n::tr("JETZT")):
+            i18n::tr("BEIM 4. SCHLAG");
+        label(text,action,light==3?mint:gold);
+        if (count==2) {
+            const auto second=layout.action(1,2);
+            button(second,trial.cursor==1);
+            label(i18n::tr(line.second),second,trial.cursor==1?gold:ivory);
+        }
+    } else if (mode==StoryTrial::Choice) {
+        for (int i=0;i<2;++i) {
+            const auto option=layout.action(i,2);
+            button(option,trial.cursor==i);
+            label(i18n::tr(i?line.second:line.first),option,trial.cursor==i?gold:ivory);
+        }
+    } else {
+        const auto next=layout.action(0,1);
+        label(i18n::tr("WEITER   /   ENTER"),next,gold);
     }
 }

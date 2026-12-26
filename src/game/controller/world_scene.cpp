@@ -236,7 +236,7 @@ void WorldScene::renderMap(double fps) {
         i18n::tr("HAUS BESUCHEN ODER NEUES FELD WAEHLEN"),true,{22,28,47,218},10);
     if (sceneManager.chronicle==SceneManager::Following) {
         label.setColor({119,228,190,255});
-        label.drawText(20,80,i18n::tr("DER VIERTE SCHLAG   /   BUCH IM DORF OEFFNEN"),true,{22,28,47,218},10);
+        label.drawText(20,80,i18n::tr("DER VIERTE SCHLAG   /   BETRITT DEIN DORF"),true,{22,28,47,218},10);
     }
     if (alerts) {
         label.setColor({255,204,101,255});

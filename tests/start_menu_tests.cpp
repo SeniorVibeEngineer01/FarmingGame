@@ -260,6 +260,9 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
             "Touch changes language immediately");
     require(i18n::format("{1} {0}",{"B","A"})=="A B" &&
             i18n::format("{0}",{"{1}","B"})=="{1}","Fallback messages can reorder values without recursion");
+    require(std::string_view(i18n::tr(VillageTrade::contracts[0].goodsName(4)))=="GRAIN" &&
+            std::string_view(i18n::tr(VillageTrade::contracts[1].goodsName(3)))=="WOOD",
+            "The mill and sawmill keep the same goods name for larger loads");
     const auto& forge=VillageTrade::contracts[2];
     require(std::string_view(i18n::tr(forge.goodsName(1)))=="TOOL" &&
             std::string_view(i18n::tr(forge.goodsName(0)))=="TOOLS" &&

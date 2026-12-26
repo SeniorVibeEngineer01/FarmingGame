@@ -23,8 +23,8 @@ public:
         const char* goodsName(int quantity) const { return plural && quantity!=1 ? plural : goods; }
     };
     static constexpr std::array<Contract,3> contracts{{
-        {"MUEHLE", "KORN", 6, 4, 8, 35, "TRUPPEN 5 ERZ BILLIGER"},
-        {"SAEGEWERK", "HOLZ", 2, 3, 9, 70, "BAU 10 ERZ BILLIGER"},
+        {"MUEHLE", "KORN", 6, 4, 8, 35, "TRUPPEN 5 ERZ BILLIGER", nullptr},
+        {"SAEGEWERK", "HOLZ", 2, 3, 9, 70, "BAU 10 ERZ BILLIGER", nullptr},
         {"SCHMIEDE", "WERKZEUG", 2, 1, 4, 120, "MINEN +2 ERZ UND VERKAUF", "WERKZEUGE"}
     }};
     static constexpr std::array names{"HOF","MARKT","GILDE","HANDELSSTADT"};

@@ -22,6 +22,12 @@ inline int flagFrame(double seconds) {
     return (west ? 16 : 0)+frame(seconds);
 }
 
+// The wind atlas shares identical roof strips across adjacent levels.
+inline constexpr SDL_Rect hallFlag(int level,bool enemy,int pose) {
+    constexpr int roofs[]{0,1,1,1,2,2,3,3,3,4,4,4,5,5,6,7,7,8,9,10};
+    return {102*(pose%8),638*(pose/8)+22*(roofs[level-1]+11*enemy),102,22};
+}
+
 // Each animation page has one row per level, village first and rival second.
 // Each 174 x 156 frame contains the hall and tower above the workshop and mine.
 inline constexpr SDL_FRect cells[]{{0,0,102,91},{0,92,76,63},{78,92,69,54},{104,0,68,87}};

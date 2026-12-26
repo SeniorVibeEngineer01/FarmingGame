@@ -1,5 +1,7 @@
 #include "sunrise.h"
 #include "engine/view/roster_timing.h"
+#include "engine/view/sprite_sequence.h"
+#include "game/view/friendly_gestures.h"
 #include "game/view/village_levels_art.h"
 #include "game/model/tile_model.h"
 #include "game/view/terrain_art.h"
@@ -7,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <random>
 
 namespace {
 // Camera and sun in tile units. +Z points along the river, Y is elevation.
@@ -67,16 +70,22 @@ struct Sprite {
     }
 };
 
+auto load(const char* path) {
+    return std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>{
+        IMG_Load(getAssetPath(path).c_str()),SDL_DestroySurface};
+}
+
+constexpr int hallLevel=10;
+constexpr int flagHeight=VillageLevelsArt::hallFlag(hallLevel,false,0).h;
+constexpr int hallHeight=int(VillageLevelsArt::cells[StrategyCampaign::Hall].h);
+constexpr float hallZ=20.25f, pathZ=13.5f;
+
 struct Scenery {
-    Sprite peaks,hall,tower,barracks,hero,flowers,stone;
+    Sprite peaks,hall,tower,barracks,flowers,stone;
     std::array<Sprite,6> trees;
 
     Scenery() {
         using C=StrategyCampaign;
-        const auto load=[](const char* path) {
-            return std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)>{
-                IMG_Load(getAssetPath(path).c_str()),SDL_DestroySurface};
-        };
         peaks.read(load("assets/sunrise.png").get(),{0,0,512,136});
         {
             auto sheet=load("assets/village_motion.png");
@@ -84,15 +93,12 @@ struct Scenery {
                 const auto cell=VillageLevelsArt::source(kind,false,rank);
                 sprite.read(sheet.get(),{int(cell.x),int(cell.y),int(cell.w),int(cell.h)});
             };
-            building(hall,C::Hall,10);
+            building(hall,C::Hall,hallLevel);
             building(tower,C::Tower,6);
             building(barracks,C::Workshop,8);
         }
         auto forest=load("assets/village_trees.png");
         for (int i=0;i<6;++i) trees[i].read(forest.get(),{i*24,0,24,24});
-        constexpr auto idle=RosterSprites::levelSheet(RosterSprites::hero,1400).clips[0];
-        // The attack-side padding is empty in this idle pose.
-        hero.read(load("assets/roster_hero_1.png").get(),{0,idle.top,2*idle.pivotX,idle.height});
         flowers.read(TerrainArt::flowers);
         stone.read(TerrainArt::stone);
     }
@@ -165,13 +171,12 @@ struct Valley {
             p.albedo=p.albedo*((.92f+.16f*noise(i,j))*TerrainArt::grain(i,j)/255.f);
         }
         const auto& tree=art.trees;
-        objects={{lane(20.25f),20.25f,4.75f,&art.hall,true},
+        objects={{lane(hallZ),hallZ,4.75f,&art.hall,true},
                  {11.6f,22.f,4.15f,&art.tower,true},
                  {5.4f,23.f,3.55f,&art.barracks,true},
                  {-9.55f,15.7f,3.45f,&tree[0]},{-9.15f,17.75f,2.7f,&tree[3]},
                  {6.6f,10.f,3.7f,&tree[0]},{6.7f,12.3f,2.4f,&tree[5]},{4.2f,20.2f,2.4f,&tree[0]},
                  {11.f,19.5f,2.7f,&tree[3]},{11.7f,20.5f,2.f,&tree[0]},{2.5f,25.f,3.2f,&tree[1]},
-                 {lane(13.5f),13.5f,2.05f,&art.hero},
                  {lane(12)+1.f,12,.44f,&art.flowers},{lane(13)-1.12f,13,.29f,&art.flowers}};
         for (int z=9;z<farZ;++z) for (int x=-64;x<=64;++x) {
             const float u=x+noise(x,z),v=z+noise(z,x);
@@ -228,11 +233,35 @@ Light haze(Light lit,float x,float z) {
     return mix(lit,mix({110,100,152},{255,171,111},warm),mist)+sunlight*(warm*.09f);
 }
 
+struct Stage {
+    SDL_FPoint foot{};
+    SDL_Rect hall{};
+};
+
+Light illuminate(const Sprite& src,int sx,int sy,float direction,int x,int y,int w,int h,int px,float z,bool building) {
+    const auto sample=src.at(sx,sy);
+    const float toward=unit(.5f+direction*(float(x)/w-.5f));
+    const float rim=src.at(sx+int(direction),sy-1).a ? 0.f:1.f;
+    const auto warm=unit((sample.r-sample.b)*.008f);
+    const float sunlit=(.26f*toward+.26f*rim)*(1-.55f*y/h);
+    auto lit=color(sample)*(Light{.75f,.68f,.85f}+Light{1.35f,.83f,.3f}*sunlit);
+    lit=lit+sunlight*(sunlit*(.32f+rim*toward)+warm*warm*.23f);
+    if (building && sample.r>234 && sample.g>157 && sample.b<148) lit=lit+sunlight*.47f;
+    return haze(lit,float(px),z);
+}
+
+float exposure(int x,int y) {
+    return 1-.85f*(sq((x-width*.5f)/width)+sq((y-height*.48f)/height));
+}
+
 // Reflect the same depth-tested geometry across the river plane. There is
 // no separate painted reflection and no need to render the world per frame.
-std::vector<Pixel> panorama() {
+std::vector<Pixel> panorama(Stage& stage) {
     const Scenery art;
     Valley valley(art);
+    const float xPath=lane(pathZ);
+    stage.foot={std::floor(width*.5f+focal*xPath/pathZ),
+                std::floor(horizon+focal*(eye-valley.at(xPath,pathZ).altitude)/pathZ)};
     std::vector<Pixel> view(width*height);
     for (int x=0;x<width;++x) {
         const int distant=horizon+int(eye*focal/Valley::farZ);
@@ -294,20 +323,16 @@ std::vector<Pixel> panorama() {
         const int foot=horizon+int(scale*(eye-valley.at(obj.x,obj.z).altitude));
         const int plane=horizon+int(scale*eye);
         if (left>=width || left+w<=0 || foot-h>=height) continue;
+        if (obj.sprite==&art.hall) stage.hall={left,foot-h,w,h};
         const float direction=left+w*.5f>sunX ? -1.f : 1.f;
         for (int y=0;y<h;++y) for (int x=std::max(0,-left);x<w && x+left<width;++x) {
             const int sx=x*src.w/w, sy=y*src.h/h;
-            const auto sample=src.at(sx,sy);
-            if (!sample.a) continue;
+            // The wind strip includes the tops of the turrets. Leave the sky
+            // behind it intact when the cloth folds back across the mast.
+            if (obj.sprite==&art.hall && sy<flagHeight) continue;
+            if (!src.at(sx,sy).a) continue;
             const int px=x+left,py=foot-h+y;
-            const float toward=unit(.5f+direction*(float(x)/w-.5f));
-            const float rim=src.at(sx+int(direction),sy-1).a ? 0.f:1.f;
-            const auto warm=unit((sample.r-sample.b)*.008f);
-            const float sunlit=(.26f*toward+.26f*rim)*(1-.55f*y/h);
-            auto lit=color(sample)*(Light{.75f,.68f,.85f}+Light{1.35f,.83f,.3f}*sunlit);
-            lit=lit+sunlight*(sunlit*(.32f+rim*toward)+warm*warm*.23f);
-            if (obj.building && sample.r>234 && sample.g>157 && sample.b<148) lit=lit+sunlight*.47f;
-            lit=haze(lit,float(px),obj.z);
+            const auto lit=illuminate(src,sx,sy,direction,x,y,w,h,px,obj.z,obj.building);
             for (int line:{py,2*plane-py}) {
                 if (line<0 || line>=height) continue;
                 auto& out=view[line*width+px];
@@ -323,8 +348,7 @@ std::vector<Pixel> panorama() {
 
 // Separable running box kernel. A short diffusion pass on highlights adds
 // bloom to sunlit ridges and windows while leaving the menu itself crisp.
-void soften(std::vector<Light>& input,int radius) {
-    std::vector<Light> tmp(input.size());
+void soften(std::vector<Light>& input,int radius,std::vector<Light>& tmp,int w=width,int h=height) {
     const auto pass=[&](int count,int lines,int stride,int step) {
         for (int line=0;line<lines;++line) {
             const auto sample=[&](int i){return input[line*step+std::clamp(i,0,count-1)*stride];};
@@ -337,16 +361,271 @@ void soften(std::vector<Light>& input,int radius) {
         }
         tmp.swap(input);
     };
-    pass(width,height,1,width);
-    pass(height,width,width,1);
+    pass(w,h,1,w);
+    pass(h,w,w,1);
+}
+// Preserve the pristine valley behind the two moving areas. Two extra rows
+// and columns on each side supply both diffusion passes without a seam.
+struct Patch {
+    SDL_Rect box;
+    std::vector<Light> base,work,tmp;
+    std::vector<float> depth;
+
+    Patch(SDL_Rect area,const std::vector<Pixel>& view,const std::vector<Light>& light) {
+        const SDL_Rect screen{0,0,width,height};
+        SDL_GetRectIntersection(&area,&screen,&box);
+        base.resize(box.w*box.h);
+        tmp.resize(base.size());
+        depth.resize(base.size());
+        for (int y=0;y<box.h;++y) for (int x=0;x<box.w;++x) {
+            const int i=y*box.w+x, j=(box.y+y)*width+box.x+x;
+            base[i]=light[j];
+            depth[i]=view[j].depth;
+        }
+    }
+
+    void reset() { work=base; }
+
+    void stamp(const Sprite& src,SDL_Rect dest,bool flip,bool roof=false) {
+        SDL_Rect area;
+        if (!src.w || !SDL_GetRectIntersection(&box,&dest,&area)) return;
+        const float z=roof ? hallZ : pathZ;
+        for (int py=area.y;py<area.y+area.h;++py) {
+            const int y=py-dest.y, sy=y*(roof ? hallHeight : src.h)/dest.h;
+            if (sy>=src.h) break;
+            for (int px=area.x;px<area.x+area.w;++px) {
+                const int i=(py-box.y)*box.w+px-box.x;
+                if (depth[i]+.25f<z) continue;
+                const int x=px-dest.x, u=x*src.w/dest.w, sx=flip ? src.w-1-u : u;
+                if (!src.at(sx,sy).a) continue;
+                work[i]=illuminate(src,sx,sy,flip ? 1.f : -1.f,x,y,dest.w,dest.h,px,z,roof)*exposure(px,py);
+            }
+        }
+    }
+
+    void finish(std::vector<Uint32>& pixels) {
+        soften(work,1,tmp,box.w,box.h);
+        soften(work,1,tmp,box.w,box.h);
+        const int right=box.w-(box.x+box.w==width ? 0 : 2);
+        const int bottom=box.h-(box.y+box.h==height ? 0 : 2);
+        for (int y=2;y<bottom;++y) for (int x=2;x<right;++x)
+            pixels[(box.y+y)*width+box.x+x]=work[y*box.w+x].rgba();
+    }
+};
+
+struct Cel : Sprite {
+    float pivotX=0,pivotY=0;
+
+    void pose(SDL_Surface* sheet,SpriteSequence::Pose cell) {
+        read(sheet,{cell.x,cell.y,cell.side,cell.side});
+        pivotX=cell.side*.5f;
+        pivotY=float(cell.baseline);
+    }
+};
+
+struct Cycle {
+    RosterSprites::Clip clip{};
+    std::vector<Cel> frames;
+
+    void read(SDL_Surface* sheet,RosterSprites::Clip source) {
+        clip=source;
+        frames.resize(clip.ends.size());
+        for (int i=0;i<int(frames.size());++i) {
+            auto& cel=frames[i];
+            cel.read(sheet,{i%clip.columns*clip.width,clip.top+i/clip.columns*clip.height,clip.width,clip.height});
+            cel.pivotX=float(clip.pivotX);
+            cel.pivotY=float(clip.pivotY);
+        }
+    }
+
+    const Cel& at(double seconds) const {
+        return frames[clip.frame(float(std::fmod(seconds*1000,clip.duration())/clip.duration()))];
+    }
+};
+
+// Relative foot positions from the Pixelart MCP visit scenes at 100 ms per key frame.
+SDL_FPoint approach(size_t guest,float seconds) {
+    struct Key { int frame; float x,y; };
+    static constexpr Key walk[]{{0,162,-7},{6,134,-6},{12,107,-4},{18,79,-1},{24,52,0}};
+    static constexpr Key bee[]{{0,178,-8},{4,151,-13},{9,121,-6},{13,98,1},{17,77,-6},{21,59,-4},{24,48,0}};
+    static constexpr Key dragonfly[]{{0,178,-4},{5,146,0},{11,107,-9},{16,75,-13},{20,53,-7},{24,44,0}};
+    const auto sample=[&](std::span<const Key> path) {
+        const float frame=seconds*10;
+        for (size_t i=1;i<path.size();++i) {
+            const auto a=path[i-1], b=path[i];
+            if (frame<=b.frame) {
+                const float f=unit((frame-a.frame)/(b.frame-a.frame));
+                return SDL_FPoint{std::lerp(a.x,b.x,f),std::lerp(a.y,b.y,f)};
+            }
+        }
+        return SDL_FPoint{path.back().x,path.back().y};
+    };
+    return guest==5 ? sample(bee) : guest==6 ? sample(dragonfly) : sample(walk);
 }
 }
 
-Sunrise::Sunrise(SDL_Renderer* renderer) {
+struct Sunrise::Animation {
+    using Kind=FriendlyInteraction::Kind;
+    static constexpr double travel=2.4, visit=2*travel+FriendlyInteraction::duration;
+    Stage stage;
+    Patch roof,path;
+    std::array<Sprite,24> flags;
+    std::array<Cycle,5> idle;
+    std::array<Cycle,2> wings;
+    Cel turn,walk[4][SpriteSequence::steps],friends[6][12];
+    FriendlyGestures gestures;
+    std::minstd_rand random;
+    std::array<size_t,6> guests{1,2,3,4,5,6};
+    size_t cursor=guests.size(),guest=0,gesture=0;
+    Kind kind{};
+    bool guestFirst=false;
+    double start=0,arrival=0,lastTick=-1;
+    int lastFlag=-1;
+    const Cel* lastIdle=nullptr;
+
+    Animation(Stage s,const std::vector<Pixel>& view,const std::vector<Light>& light,unsigned seed)
+        : stage(s),
+          roof({s.hall.x-5,s.hall.y-5,s.hall.w+10,s.hall.h*flagHeight/hallHeight+11},view,light),
+          path({int(s.foot.x)-95,int(s.foot.y)-155,width,260},view,light),
+          random(seed ? seed : unsigned(SDL_GetPerformanceCounter())) {
+        auto sheet=load("assets/village_wind.png");
+        for (int i=0;i<int(flags.size());++i)
+            flags[i].read(sheet.get(),VillageLevelsArt::hallFlag(hallLevel,false,i));
+        static constexpr auto hero=RosterSprites::levelSheet(RosterSprites::hero,1400);
+        sheet=load("assets/roster_hero_1.png");
+        for (size_t i=0;i<idle.size();++i) idle[i].read(sheet.get(),hero.clips[i]);
+        turn.pose(load("assets/roster_flower_1.png").get(),SpriteSequence::flower(0,1));
+        sheet=load("assets/roster_camp_1.png");
+        for (int role=0;role<4;++role) for (int i=0;i<SpriteSequence::steps;++i)
+            walk[role][i].pose(sheet.get(),SpriteSequence::camp(role,i+1,2));
+        sheet=load("assets/roster_friends_1.png");
+        for (int slot=0;slot<6;++slot) for (int i=0;i<12;++i) {
+            auto& cel=friends[slot][i];
+            cel.pose(sheet.get(),SpriteSequence::friendPose(i,slot));
+            if (slot==5) cel.pivotX=cel.pivotY=32.5f;
+        }
+        static constexpr auto bee=RosterSprites::levelSheet(RosterSprites::bee,1000);
+        static constexpr auto dragonfly=RosterSprites::levelSheet(RosterSprites::dragonfly,1000);
+        wings[0].read(load("assets/roster_bee_1.png").get(),bee.clips[0]);
+        wings[1].read(load("assets/roster_dragonfly_1.png").get(),dragonfly.clips[0]);
+        schedule();
+    }
+
+    // Only advance the random stream between visits. Each ally gets one
+    // turn before the next shuffle, with no repeats across the boundary.
+    void schedule() {
+        if (cursor==guests.size()) {
+            std::shuffle(guests.begin(),guests.end(),random);
+            if (guests.front()==guest) std::swap(guests[0],guests[1]);
+            cursor=0;
+        }
+        guest=guests[cursor++];
+        kind=guest>=5 ? Kind::Firefly : (random()%2 ? Kind::Apple : Kind::Greeting);
+        guestFirst=guest<5 && random()%2;
+        const double pause=std::uniform_real_distribution<double>(1, start==0 ? 2.5 : 6)(random);
+        arrival=start+idle[gesture].clip.duration()*.001+pause;
+    }
+
+    void paint(const Cel& cel,SDL_FPoint point={},bool flip=false,float size=1,bool shadow=true) {
+        if (!cel.w || size<=0) return;
+        static constexpr auto hero=RosterSprites::levelSheet(RosterSprites::hero,1400);
+        constexpr float zoom=focal/pathZ*2.05f/hero.clips[0].height;
+        const float k=zoom*size;
+        const int ax=int(std::round(stage.foot.x+point.x*zoom)), ay=int(std::round(stage.foot.y+point.y*zoom));
+        const int pivot=int(std::round((flip ? cel.w-cel.pivotX : cel.pivotX)*k));
+        const SDL_Rect dest{ax-pivot,ay-int(std::round(cel.pivotY*k)),
+                            int(std::round(cel.w*k)),int(std::round(cel.h*k))};
+        if (shadow && ay>horizon) {
+            // Trace the current silhouette back towards the sun on the ground.
+            const auto& box=path.box;
+            for (int y=ay;y<box.y+box.h;++y) {
+                const float distance=float(y-ay)/(ay-horizon);
+                const float scale=k*(1+distance);
+                const int sy=int(cel.pivotY-1-distance*focal*sunSlope/scale);
+                const int left=dest.x+int(distance*(ax-sunX-pivot));
+                const int right=left+int(cel.w*scale);
+                for (int x=std::max(left,box.x);x<std::min(box.x+box.w,right);++x) {
+                    const int sx=int((x-left)/scale),i=(y-box.y)*box.w+x-box.x;
+                    if (cel.at(flip ? cel.w-1-sx : sx,sy).a && path.depth[i]>=pathZ/(1+distance)-.5f)
+                        path.work[i]=path.base[i]*(.66f+.48f*distance);
+                }
+            }
+        }
+        path.stamp(cel,dest,flip);
+    }
+
+    void encounter(double t) {
+        constexpr double departure=travel+FriendlyInteraction::duration;
+        const bool leaving=t>=departure, talking=t>=travel && !leaving;
+        const float approachTime=float(leaving ? visit-t : t);
+        auto p=approach(guest,approachTime);
+        if (talking) {
+            const FriendlyInteraction::Pair pair{guestFirst ? guest : 0,guestFirst ? 0 : guest,kind,float(t-travel)};
+            const SDL_FPoint hero{};
+            gestures.animate(pair,guestFirst ? p : hero,guestFirst ? hero : p);
+            paint(friends[0][gestures.figures[0].pose],{},true);
+        } else if (approachTime<.3f) paint(idle[0].frames.front());
+        else if (approachTime<.6f) paint(turn,{},true);
+        else {
+            const bool nod=!leaving && approachTime>=.8f && approachTime<1.f;
+            paint(friends[0][nod ? FriendlyGestures::Dip : FriendlyGestures::Rest],{},true);
+        }
+        if (guest>=5) {
+            const auto motion=talking ? gestures.figures[guest].flight : SDL_FPoint{};
+            p.x+=motion.x;
+            p.y+=motion.y-(guest==5 ? 30 : 33);
+            paint(wings[guest-5].at(t),p,!leaving,1,false);
+        } else if (talking) paint(friends[guest][gestures.figures[guest].pose],p);
+        else {
+            const int step=int((leaving ? t-departure : t)*10)%SpriteSequence::steps;
+            paint(walk[guest-1][step],p,leaving);
+        }
+        if (talking) for (const auto& mark:gestures.marks)
+            paint(friends[5][mark.prop],mark.point,false,mark.size,false);
+    }
+
+    bool draw(std::vector<Uint32>& pixels,double time,GameSettings::Quality quality) {
+        const int fps=quality==GameSettings::High ? 24 : quality==GameSettings::Balanced ? 16 : 10;
+        const double t=std::floor(time*fps)/fps;
+        if (t==lastTick) return false;
+        lastTick=t;
+        const int flag=VillageLevelsArt::flagFrame(t);
+        const bool windy=flag!=lastFlag;
+        if (windy) {
+            roof.reset();
+            roof.stamp(flags[flag],stage.hall,false,true);
+            roof.finish(pixels);
+            lastFlag=flag;
+        }
+        while (t>=arrival+visit) {
+            start=arrival+visit;
+            gesture=(gesture+1)%idle.size();
+            schedule();
+        }
+        const Cel* current=nullptr;
+        if (t<arrival) {
+            const double elapsed=t-start;
+            const auto& cycle=idle[gesture];
+            current=elapsed*1000<cycle.clip.duration() ? &cycle.at(elapsed) : &idle[0].frames.front();
+            if (current==lastIdle) return windy;
+        }
+        lastIdle=current;
+        path.reset();
+        if (current) paint(*current);
+        else encounter(t-arrival);
+        path.finish(pixels);
+        return true;
+    }
+};
+
+Sunrise::~Sunrise()=default;
+
+Sunrise::Sunrise(SDL_Renderer* renderer,unsigned seed) {
     texture.reset(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_STREAMING,width,height));
     if (!texture) return;
     SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR);
-    auto view=panorama();
+    Stage stage;
+    auto view=panorama(stage);
     std::vector<Light> frame(view.size()), glow(view.size());
     const auto& riverArt=WaterSurface::pattern(WaterSurface::Style::River);
     for (int y=0;y<height;++y) for (int x=0;x<width;++x) {
@@ -362,7 +641,6 @@ Sunrise::Sunrise(SDL_Renderer* renderer) {
             const float glint=unit((distance-.14f)*7)/(1+sq((x-sunX)/(19+distance*72)));
             river.push_back({x,y,glint});
         }
-        const float vignette=sq((x-width*.5f)/width)+sq((y-height*.48f)/height);
         // Accumulate light through openings in the treeline, fading the
         // shafts at the water's edge and on objects close to the camera.
         if (y>horizon-35 && !p.water && p.depth>12 && x<width/2) {
@@ -375,14 +653,16 @@ Sunrise::Sunrise(SDL_Renderer* renderer) {
             c=c+sunlight*(clear*.0105f*unit((y-horizon+35)/83.f)*unit((p.depth-12)/12)/
                           (1+sq((x-sunX)/137)+sq((y-horizon)/143.f)));
         }
-        frame[i]=c*(1-.85f*vignette);
+        frame[i]=c*exposure(x,y);
         glow[i]=c*unit((c.r+c.g-328)/240);
     }
-    soften(glow,9);
-    soften(glow,9);
+    std::vector<Light> tmp(view.size());
+    soften(glow,9,tmp);
+    soften(glow,9,tmp);
     for (size_t i=0;i<view.size();++i) frame[i]=frame[i]+glow[i]*.23f;
-    soften(frame,1);
-    soften(frame,1);
+    animation=std::make_unique<Animation>(stage,view,frame,seed);
+    soften(frame,1,tmp);
+    soften(frame,1,tmp);
     pixels.resize(view.size());
     reflection.resize(view.size());
     for (size_t i=0;i<view.size();++i) {
@@ -397,6 +677,7 @@ void Sunrise::render(SDL_Renderer* renderer,int w,int h,double time,GameSettings
     // The two wave trains meet again every twelve seconds.
     const int tick=still ? 0 : int(std::fmod(time,12)*24);
     const int frame=quality==GameSettings::Balanced ? tick-tick%2 : tick;
+    const bool animated=animation->draw(pixels,time,quality);
     if (frame!=lastFrame) {
         static const auto waves=[] {
             std::array<float,1024> table{};
@@ -419,15 +700,24 @@ void Sunrise::render(SDL_Renderer* renderer,int w,int h,double time,GameSettings
             const Light water{float(c>>24),float((c>>16)&255),float((c>>8)&255)};
             pixels[i]=(water+sunlight*(glitter*1.24f+.026f*wave)).rgba();
         }
-        if (SDL_UpdateTexture(texture.get(),nullptr,pixels.data(),width*sizeof(Uint32))) lastFrame=frame;
     }
-    const float k=std::max(float(w)/width,float(h)/height)*1.045f;
-    const float drift=still?0.f:float(std::sin(time*.096));
-    // Keep the sun above the river in portrait and on narrow tablets.
+    if ((animated || frame!=lastFrame) && SDL_UpdateTexture(texture.get(),nullptr,pixels.data(),width*sizeof(Uint32)))
+        lastFrame=frame;
+    // When the sunrise and the path cannot fit together, use the eased
+    // 32-second MCP camera move. Economy holds the shot on the visitors.
+    const float seconds=still ? 0.f : float(std::fmod(time,32.0));
+    const float phase=unit(std::max(16-seconds,seconds-21)/7);
+    const float village=phase*phase*(3-2*phase);
+    const float scale=std::max(float(w)/width,float(h)/height)*1.045f;
+    const float narrow=unit((530-w/scale)/200);
+    const float k=scale*(1+.19f*narrow*village);
+    const float drift=still ? 0.f : float(std::sin(time*.096));
     const float visible=w/k;
-    const float centre=std::min({width*.5f,sunX+visible*unit((visible-185)/1010),sunX+visible*.5f-45});
-    // Very wide windows need a higher crop to keep the full solar disc.
-    const float top=std::min((height-h/k)*.8f,sunY-31.f);
+    const float riverCentre=std::min({width*.5f,sunX+visible*unit((visible-185)/900),sunX+visible*.5f-45});
+    const float roadCentre=std::clamp(870.f-visible*.5f,riverCentre,772.f);
+    const float centre=std::lerp(riverCentre,roadCentre,village);
+    const float skyTop=std::min((height-h/k)*.8f,sunY-31.f);
+    const float top=std::lerp(skyTop,std::max(skyTop,485-h/k),village);
     const SDL_FRect bounds{w*.5f-k*centre+drift*16*k,-top*k,width*k,height*k};
     SDL_RenderTexture(renderer,texture.get(),nullptr,&bounds);
 }

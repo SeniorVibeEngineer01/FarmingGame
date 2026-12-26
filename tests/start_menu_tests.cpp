@@ -62,30 +62,66 @@ void click(Scene& menu,float x,float y,bool touch=false) {
     menu.handleEvent(e);
 }
 
+void checkMenuVisitors() {
+    Screen screen(960,540);
+    Sunrise landscape(screen.renderer,123);
+    const auto render=[&](double seconds) {
+        // With camera drift and water turned off, only the actors and wind move.
+        landscape.render(screen.renderer,960,540,seconds,GameSettings::Economy);
+        return screen.sample();
+    };
+    const auto region=[&](int left,int top,int w,int h) {
+        unsigned hash=0;
+        for (int y=top;y<top+h;++y) {
+            const auto* row=static_cast<const Uint8*>(screen.image->pixels)+screen.image->pitch*y;
+            for (int x=4*left;x<4*(left+w);++x) hash=hash*31+row[x];
+        }
+        return hash;
+    };
+    const auto flags=[&] { return region(730,143,154,46); };
+    const auto hero=[&] { return region(715,360,68,106); };
+    const auto visitor=[&] { return region(818,348,72,112); };
+    render(0);
+    const auto east=flags(),rest=hero(),clear=visitor(),roof=region(741,207,80,40);
+    render(.4);
+    require(east!=flags(),"Cloth flutters even before the first change of wind");
+    render(1.4);
+    require(rest!=hero() && clear==visitor(),"The hero plays an idle animation before the visit");
+    const auto together=render(7.5);
+    require(clear!=visitor() && rest!=hero(),"An ally reaches the hero and the hero turns to respond");
+    require(together==render(7.5),"No new pose or visitor on a second draw of the same instant");
+    render(10.3);
+    require(east!=flags() && roof==region(741,207,80,40),"Only the flag strip changes when the wind turns");
+    render(13.8);
+    require(clear==visitor(),"The visitor leaves the path clear without trails");
+}
+
 void checkPanorama() {
     // At both extremes of the camera drift the entire viewport must be
     // covered, with room around the sun even on a 32:9 display.
     for (SDL_Point size : {SDL_Point{375,667},SDL_Point{1440,405}}) {
         Screen screen(size.x,size.y);
         Sunrise landscape(screen.renderer);
-        for (double time : {16.36,49.09}) {
+        for (double time : {7.5,12.5,16.36,49.09}) {
             SDL_SetRenderDrawColor(screen.renderer,255,0,255,255);
             SDL_RenderClear(screen.renderer);
             landscape.render(screen.renderer,size.x,size.y,time,GameSettings::High);
             SDL_RenderPresent(screen.renderer);
-            int sun=0;
+            int sun=0,rose=0;
             for (int y=0;y<size.y;++y) {
                 const auto* row=static_cast<const Uint8*>(screen.image->pixels)+y*screen.image->pitch;
                 for (int x=0;x<size.x;++x) {
                     const auto* p=row+x*4;
                     require(p[0]!=255 || p[1]!=0 || p[2]!=255,"No exposed background around the moving panorama");
-                    if (y<size.y/3 && p[0]>245 && p[1]>235 && p[2]>224) {
+                    if (y>size.y/2 && p[0]>175 && p[0]>p[1]*1.5f && p[2]>p[1]*1.1f) ++rose;
+                    if (time>=16 && y<size.y/3 && p[0]>245 && p[1]>235 && p[2]>224) {
                         require(y>2 && x>2 && x<size.x-3,"The solar disc must clear the crop");
                         ++sun;
                     }
                 }
             }
-            require(sun>500,"Keep the sunrise visible in portrait and ultrawide");
+            if (time==7.5) require(rose>70,"Frame the hero during the first visit even at extreme aspect ratios");
+            if (time>=16) require(sun>500,"Keep the sunrise visible in portrait and ultrawide");
         }
     }
 }
@@ -165,9 +201,10 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     require(saved.load(dir) && saved.fps==120 && saved.quality==GameSettings::Economy &&
         saved.volume==std::array{90,70,90} && saved.camera[0]==SDL_SCANCODE_I && saved.shortcuts==keys,
         "Restore graphics, volume and custom keys");
-    const auto economy=draw();
+    const auto economy=draw(),quietWater=water();
     menu.update(.8);
-    require(economy==draw(),"Low graphics keeps a static backdrop");
+    draw();
+    require(quietWater==water(),"Low graphics keeps the water and camera still");
     CameraPan pan;
     Camera camera;
     SDL_Event e{};
@@ -629,6 +666,7 @@ int main() {
     {
         Screen screen(960,540);
         checkPanorama();
+        checkMenuVisitors();
         checkMenu(screen,dir);
         checkStory(screen,dir);
         checkLan();

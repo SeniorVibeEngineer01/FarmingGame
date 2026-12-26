@@ -403,9 +403,9 @@ SDL_Texture* Atlas::windFrame(StrategyCampaign::Kind kind,bool enemy,int level) 
     SDL_Rect dst;
     int row,slot;
     if (kind==C::Hall) {
-        constexpr int roofs[]{0,1,1,1,2,2,3,3,3,4,4,4,5,5,6,7,7,8,9,10};
-        dst={174*enemy,156*(level-1),102,22};
-        row=22*(roofs[level-1]+11*enemy);
+        const auto strip=VillageLevelsArt::hallFlag(level,enemy,0);
+        dst={174*enemy,156*(level-1),strip.w,strip.h};
+        row=strip.y;
         slot=level-1+20*enemy;
     } else if (kind==C::Tower && level<=4) {
         dst={104+174*enemy,156*(level-1)+8,68,22};

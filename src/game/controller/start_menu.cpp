@@ -252,7 +252,7 @@ void StartMenu::handleEvent(SDL_Event& event) {
 }
 
 void StartMenu::update(double dt) {
-    clock+=dt;
+    if (!game) clock+=dt;
     if (lan) {
         int w,h;
         SDL_GetRenderOutputSize(renderer,&w,&h);

@@ -408,6 +408,72 @@ static void checkRegionalRestart(SDL_Renderer* renderer) {
         }
         require(archived && backups==outcome,"Every defeat keeps its own full backup");
     }
+    // Put the first guard within reach of the hall. Let real siege combat,
+    // saving and rendering drive the sequence from an off-screen camera.
+    TileModel terrain(region);
+    IsoBases bases;
+    require(bases.findStart(terrain,{},true).has_value(),"Locate the home hall");
+    const auto hall=bases.buildings.front().foot;
+    auto attack=ongoing;
+    auto line=attack.find("DEFENCE1 ");
+    const auto replaceLine=[&](const std::string& value) {
+        attack.replace(line,attack.find('\n',line)-line,value);
+        line+=value.size()+1;
+    };
+    replaceLine("DEFENCE1 1 88 1 0 0 25 0 2048");
+    for (const auto& post:bases.allies)
+        replaceLine("0 "+std::to_string(post.foot.x)+" "+std::to_string(post.foot.y));
+    line=attack.find('\n',line)+1; // Leave the Marshal at home.
+    replaceLine("5 "+std::to_string(hall.x-58)+" "+std::to_string(hall.y)+" 1");
+    std::ofstream(save)<<attack;
+    scenes.enterScene(std::make_unique<TileScene>(renderer,scenes,region));
+    click(scenes,VillagePanel::layout(640,480).village(1),false);
+    int ticks=0;
+    for (;ticks<60 && !scenes.handlesEscape();++ticks) scenes.update(.04);
+    require(scenes.handlesEscape() && scenes.combatMusic(),"Zoom begins during the wind-up");
+    const auto* output=SDL_getenv("FARMING_SHOT_DIR");
+    const auto shot=[&](int frame) {
+        scenes.render(60);
+        auto* screen=SDL_RenderReadPixels(renderer,nullptr);
+        require(screen,"Read the live fall");
+        if (output)
+            SDL_SaveBMP(screen,(std::string(output)+"/fall-"+std::to_string(frame)+".bmp").c_str());
+        int light=0;
+        for (int y=0;y<480;y+=5) for (int x=0;x<640;x+=5) {
+            Uint8 r,g,b,a;
+            SDL_ReadSurfacePixel(screen,x,y,&r,&g,&b,&a);
+            light+=r+g+b;
+        }
+        SDL_DestroySurface(screen);
+        return light;
+    };
+    int brightness[86]{};
+    for (int frame=1;frame<=85;++frame) {
+        if (frame>1) scenes.update(.04);
+        if (output || frame==35 || frame==39 || frame==48 ||
+            frame==57 || frame==64 || frame==71 || frame==76 || frame==85)
+            brightness[frame]=shot(frame);
+        if (frame==28) require(read(save)==attack,"The hall survives the zoom before contact");
+        if (frame==31) require(!scenes.combatMusic() && read(save)!=attack,"Persist the fall on contact");
+        if (frame==42) click(scenes,590,440,true);
+    }
+    require(brightness[39]>brightness[48] && brightness[48]>brightness[57] &&
+            brightness[57]>0 && brightness[64]==0,"Darken the village all the way to black");
+    require(brightness[71]>0 && brightness[71]<brightness[76] && brightness[76]<brightness[85],
+            "Reveal the first shot gradually after black, ignoring touches during the fall");
+    scenes.setScene(nullptr);
+
+    // From the tactical map, the same shot must converge on the same hall.
+    std::ofstream(save)<<attack;
+    auto overview=std::make_unique<TileScene>(renderer,scenes,region);
+    overview->showOverview();
+    scenes.setScene(std::move(overview));
+    scenes.render(60);
+    for (int i=0;i<ticks+34;++i) scenes.update(.04);
+    const auto closeup=shot(0);
+    require(brightness[35]>0 && std::abs(closeup-brightness[35])<brightness[35]/30,
+            "The close-up from the tactical map matches the one from the rival village");
+    scenes.setScene(nullptr);
     for (const auto& file:fs::directory_iterator(folder)) fs::remove(file.path());
     fs::remove(folder);
 }

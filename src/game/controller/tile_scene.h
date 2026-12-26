@@ -38,7 +38,7 @@ public:
     TileScene(SDL_Renderer* renderer, SceneManager& sceneManager, const Selection &selection,
               StrategySprites::Atlas::Preparation* prepared=nullptr);
     ~TileScene() override;
-    bool handlesEscape() const override { return reading || overview || finished() || panel.active() || builderSelected(); }
+    bool handlesEscape() const override { return reading || overview || fallFrame>0 || finished() || panel.active() || builderSelected(); }
 
     bool combatMusic() const override;
     void showOverview();
@@ -121,7 +121,11 @@ private:
     void drawStory(int w,int h);
     bool overview=false, backupFailed=false;
     Camera villageCamera;
-    double saveClock=0, endingTime=0;
+    double saveClock=0, endingTime=0, fallFrame=0;
+    double approachFall(double dt);
+    void updateFall(double dt);
+    void renderFall(int w,int h);
+    decltype(actionIcons) hallImpact{nullptr,SDL_DestroyTexture};
     static constexpr int framesPerShot=40, storyFrames=5*framesPerShot;
     static constexpr double frameSeconds=.08, storyDuration=storyFrames*frameSeconds;
     bool finished() const { return skeleton.ending()!=SkeletonEncounter::Ending::None; }

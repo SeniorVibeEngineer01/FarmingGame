@@ -3,6 +3,7 @@
 #include "story_memory.h"
 #include "scene_factory.h"
 #include "game/view/upgrade_menu.h"
+#include "game/view/defeat_shot.h"
 #include <fstream>
 #include <numbers>
 
@@ -150,6 +151,16 @@ void TileScene::handleEvent(SDL_Event& event) {
     int winW, winH;
     SDL_GetRenderOutputSize(renderer, &winW, &winH);
 
+    if (fallFrame>0) {
+        if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST) saveVillage();
+        if (event.type==SDL_EVENT_FINGER_UP || event.type==SDL_EVENT_FINGER_CANCELED) {
+            mouse.handleTouch(event,winW,winH,MapViewport{winW,winH}.villageMinimum());
+#if GAME_MOBILE
+            joystick.handleEvent(event,float(winW),float(winH));
+#endif
+        }
+        return;
+    }
     if (finished()) return handleEnding(event,winW,winH);
     if (!overview && storyFrame && storyEvent(event,winW,winH)) return;
     if (!bases.buildings.empty() && event.type==SDL_EVENT_KEY_DOWN && !event.key.repeat &&
@@ -645,6 +656,7 @@ void TileScene::updateInteractions(float elapsed) {
 }
 
 void TileScene::drawSelection(SDL_FPoint foot) {
+    if (fallFrame>0) return;
     const float size=std::max(.55f,camera.zoom);
     const SDL_FRect source{0,0,40,14}, marker{foot.x-20*size,foot.y-7*size,40*size,14*size};
     SDL_RenderTexture(renderer,commandArt.get(),&source,&marker);
@@ -753,15 +765,17 @@ void TileScene::updateVillage(double dt) {
     campArt.update(static_cast<float>(std::clamp(dt,0.0,0.25)));
 }
 
-void TileScene::update(const double dt) {
+void TileScene::update(double dt) {
     if (reading) {
         if (memory) memory->update(dt,*tale);
         return;
     }
     if (finished()) {
+        if (fallFrame>0) return updateFall(dt);
         endingTime=std::min(storyDuration,endingTime+dt);
         return;
     }
+    if (region.active) dt=approachFall(dt);
     const bool down=!skeleton.remainingPlayerHealth();
     keyboard.update();
     if (overview || down) player->handleJoystick(0,0);
@@ -795,7 +809,7 @@ void TileScene::update(const double dt) {
         pendingCheckpoint|=finished();
         saveVillage();
     }
-    if (overview || finished()) return;
+    if (overview || finished() || fallFrame>0) return;
 
     // Manual panning releases the camera without cancelling any unit orders.
     const bool panning=captureScene.empty() && cameraPan.update(camera,dt,sceneManager.guestPan);
@@ -949,7 +963,7 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
     drawables.reserve(builders.size() + bases.buildings.size() + bases.allies.size() + skeleton.fighters().size() + 4);
     std::vector<MineRail::CartPose> carts(rails.size());
     const auto& economy=supplies.economy();
-    if (panel.trading || panel.placement) drawTradePaths();
+    if (!fallFrame && (panel.trading || panel.placement)) drawTradePaths();
     for (int i=0;i<3;++i) {
         const auto& road=roads[i];
         if (road.path.points.empty()) continue;
@@ -975,7 +989,8 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
     for (const auto& building : bases.buildings) {
         if (building.enemy) continue;
         const auto rank=upgrades.level({VillageUpgrades::Village,buildingSlot(building)});
-        if (!warmIndex && upgrades.health({VillageUpgrades::Village,buildingSlot(building)}).first>0) {
+        if (!warmIndex && ((fallFrame>0 && building.kind==StrategyCampaign::Hall) ||
+            upgrades.health({VillageUpgrades::Village,buildingSlot(building)}).first>0)) {
             campArt.drawBuildingShadow(renderer,tileModel,camera,building.kind,false,building.foot,rank,light.sky);
             light.lamp(workerFoot(building.foot),camera.zoom,building.kind);
         }
@@ -1106,6 +1121,20 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
                 sprite.id=buildingSlot(placement);
                 appearance.level=upgrades.level({VillageUpgrades::Village,sprite.id});
                 const auto* defence=upgrades.defence(sprite.id);
+                if (fallFrame>0 && finished() && placement.kind==StrategyCampaign::Hall) {
+                    // Keep the actual roof and flag of this level. The foundation
+                    // occludes the sinking facade as debris crosses its edge.
+                    const auto after=fallFrame-DefeatShot::contact;
+                    const float fall=DefeatShot::sample(DefeatShot::follow,after);
+                    const SDL_Rect clip{0,0,winW,int(std::round(foot.y))};
+                    SDL_SetRenderClipRect(renderer,&clip);
+                    const SDL_FPoint roof{foot.x,foot.y+fall*fall*42*camera.zoom};
+                    campArt.draw(renderer,sprite,roof,2*camera.zoom,{255,Uint8(177+fall*42),Uint8(144+fall*38),255},appearance);
+                    SDL_SetRenderClipRect(renderer,nullptr);
+                    if (hallImpact) FigureAnimations::drawCell(renderer,hallImpact.get(),std::clamp(int(after/2),0,17),
+                        5,160,128,{80,100},foot,camera.zoom,SDL_FLIP_NONE);
+                    continue;
+                }
                 if (defence && !defence->health) appearance.level=0;
                 const auto tint=defence && defence->hitFlash>0 ? SDL_Color{255,142,127,255} : SDL_Color{255,255,255,255};
                 campArt.draw(renderer,sprite,foot,2*camera.zoom,tint,appearance);
@@ -1145,6 +1174,10 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
             if (const auto aim=worker.lampTarget(upgrades,tileModel))
                 light.headlamp(worker,workerFoot(worker.position),workerFoot(*aim),camera.zoom);
         }
+        if (fallFrame>0) {
+            campArt.discardHealth();
+            return 1.f;
+        }
         campArt.flushHealth(renderer);
         if (panel.upgrading) drawUpgradeMarker();
         if (!panel.upgrading && captureScene.empty()) drawUnitMarkers();
@@ -1155,6 +1188,7 @@ float TileScene::renderVillage(int winW, int winH, size_t* warmIndex) {
 void TileScene::render(const double fps) {
     int winW, winH;
     SDL_GetRenderOutputSize(renderer, &winW, &winH);
+    if (fallFrame>0) return renderFall(winW,winH);
     if (finished()) return renderEnding(winW,winH);
     if (overview) return renderOverview(winW,winH,fps);
     renderVillage(winW,winH);

@@ -1,6 +1,7 @@
 #include "tile_scene.h"
 #include "map_camera.h"
 #include "scene_factory.h"
+#include "game/view/defeat_shot.h"
 #include <chrono>
 
 namespace {
@@ -138,6 +139,69 @@ void TileScene::restartRegion() {
     sceneManager.replaceAfterEvent(std::make_unique<TileScene>(renderer,sceneManager,region));
 }
 
+// Stretch the remaining wind-up, never the damage itself. Multiple hits and
+// interrupted attacks use the current battle clock on every simulation step.
+double TileScene::approachFall(double dt) {
+    using namespace DefeatShot;
+    const auto left=skeleton.lethalHallHitIn(.46f);
+    const auto step=std::clamp(dt,0.,.25)*fps;
+    if (!left) {
+        fallFrame=std::max(0.,fallFrame-2*step);
+        return dt;
+    }
+    if (!fallFrame) {
+        dragStart.reset();
+        panStart.reset();
+        draggingSelection=false;
+        if (!hallImpact) hallImpact.reset(FigureAnimations::load(renderer,"assets/village_hall_impact.png"));
+    }
+    const float previous=sample(strike,fallFrame);
+    fallFrame=std::min(contact,fallFrame+step);
+    if (fallFrame==contact || previous>=1) return std::min(double(left),dt);
+    return left*(sample(strike,fallFrame)-previous)/(1-previous);
+}
+
+void TileScene::updateFall(double dt) {
+    using namespace DefeatShot;
+    const double next=fallFrame+std::clamp(dt,0.,.25)*fps;
+    const float elapsed=.23f*(sample(follow,next-contact)-sample(follow,fallFrame-contact));
+    skeleton.finishHallStrike(elapsed);
+    tileRenderer.update(elapsed);
+    campArt.update(elapsed);
+    if (next>=film) {
+        fallFrame=0;
+        endingTime=(next-film)/fps;
+    } else fallFrame=next;
+}
+
+static void fadeToBlack(SDL_Renderer* renderer,double frame) {
+    const auto alpha=Uint8(std::lround(255*DefeatShot::sample(DefeatShot::black,frame-DefeatShot::contact)));
+    if (!alpha) return;
+    SDL_BlendMode previous;
+    SDL_GetRenderDrawBlendMode(renderer,&previous);
+    SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer,0,0,0,alpha);
+    SDL_RenderFillRect(renderer,nullptr);
+    SDL_SetRenderDrawBlendMode(renderer,previous);
+}
+
+void TileScene::renderFall(int w,int h) {
+    using namespace DefeatShot;
+    // Keep the playable camera intact in case the defenders save the hall.
+    const Camera start=camera;
+    const auto hall=projectFoot(skeleton.hall().position);
+    const auto box=campArt.spriteBounds(StrategyCampaign::Hall,false,hall,2);
+    const float x=box.x+box.w*.5f, y=box.y+box.h*.58f;
+    const float aim=sample(pan,fallFrame);
+    const float target=std::min({Camera::maxZoom,w*.64f/box.w,h*.68f/box.h});
+    camera.zoom=std::lerp(start.zoom,target,sample(zoom,fallFrame));
+    camera.offsetX=std::lerp(x*start.zoom+start.offsetX,w*.5f,aim)-x*camera.zoom;
+    camera.offsetY=std::lerp(y*start.zoom+start.offsetY,h*.5f,aim)-y*camera.zoom;
+    renderVillage(w,h);
+    camera=start;
+    fadeToBlack(renderer,fallFrame);
+}
+
 void TileScene::handleEnding(SDL_Event& event,int w,int h) {
     if (endingTime>=storyDuration) {
         if (!endingUI.handleEvent(event,w,h) && event.type==SDL_EVENT_KEY_DOWN &&
@@ -218,4 +282,5 @@ void TileScene::renderEnding(int w,int h) {
               "NEUSTART SICHERT NUR DIESES GEBIET UND SETZT ES ZURUECK.",top*.5f,gold,font);
         endingUI.render(0,w+10);
     }
+    fadeToBlack(renderer,DefeatShot::film+endingTime*DefeatShot::fps);
 }

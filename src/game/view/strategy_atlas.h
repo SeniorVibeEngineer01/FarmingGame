@@ -54,6 +54,7 @@ public:
     void drawVines(SDL_Renderer* renderer, SDL_FPoint foot, float zoom, float progress) const;
 
     void deferHealth() { deferBars=true; }
+    void discardHealth() { deferBars=false; bars.clear(); }
     void flushHealth(SDL_Renderer* renderer);
     void drawHealth(SDL_Renderer* renderer, SDL_FPoint bottom, float zoom, int health, int capacity,
                     HealthTone tone) const;

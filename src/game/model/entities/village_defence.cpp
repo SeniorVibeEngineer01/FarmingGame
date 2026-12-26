@@ -41,6 +41,34 @@ int SkeletonEncounter::raiders() const {
     }));
 }
 
+// Include overlapping swings that are only lethal together. Re-evaluate each
+// tick so a repair or a tower killing an attacker can still avert the fall.
+float SkeletonEncounter::lethalHallHitIn(float horizon) const {
+    if (!stronghold.isBuilding() || stronghold.health<=0) return 0;
+    const auto attacking=[](const Fighter& f) {
+        return f.health>0 && f.raiding && f.siegeTarget==0 && !f.victim && f.windup>0;
+    };
+    float first=0;
+    for (const auto& hit:enemies) {
+        if (!attacking(hit) || hit.windup>horizon || (first && hit.windup>=first)) continue;
+        int remaining=stronghold.health;
+        for (const auto& f:enemies)
+            if (attacking(f) && f.windup<=hit.windup) remaining-=f.siegeDamage();
+        if (remaining<=0) first=hit.windup;
+    }
+    return first;
+}
+
+// Only advance the recovery poses. Combat and the saved outcome are final.
+void SkeletonEncounter::finishHallStrike(float seconds) {
+    if (outcome==Ending::None) return;
+    stronghold.hitFlash=std::max(0.f,stronghold.hitFlash-seconds);
+    for (auto& f:enemies) {
+        f.hitFlash=std::max(0.f,f.hitFlash-seconds);
+        f.strikeAnimation=std::max(0.f,f.strikeAnimation-seconds);
+    }
+}
+
 int SkeletonEncounter::approaching() const {
     for (int base : {1+wave%2,2-wave%2}) {
         bool hall=false,army=false;
@@ -201,7 +229,7 @@ bool SkeletonEncounter::siege(Fighter& f,TileModel& terrain,float elapsed) {
     const auto p=attackPoint(building,f.position);
     if (!updateEnemy(f,terrain,p,building.health>0,true,elapsed) || building.health<=0) return false;
     building.hitFlash=.22f;
-    building.health=std::max(0,building.health-f.level-(f.isGolem()?4:0));
+    building.health=std::max(0,building.health-f.siegeDamage());
     if (building.health>0) return false;
     if (&building!=&stronghold) {
         terrain.removeStructureFootprint(building.position);

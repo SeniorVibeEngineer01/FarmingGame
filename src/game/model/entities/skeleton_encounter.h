@@ -48,6 +48,7 @@ public:
         SDL_FPoint marchPoint{};
         float marchTime = 0;
         bool isBuilding() const { return buildingHalfWidth > 0; }
+        int siegeDamage() const { return level+(isGolem()?4:0); }
         bool isGolem() const { return look == TroopLook::Brummfels; }
         static int structureHealth(StrategyCampaign::Kind kind, int level) {
             if (kind==StrategyCampaign::BuilderHut) return 8+healthBonus(level);
@@ -110,6 +111,8 @@ public:
     int approaching() const;
     float nextRaid() const { return waveClock; }
     int raiders() const;
+    float lethalHallHitIn(float horizon) const;
+    void finishHallStrike(float seconds);
     Ending ending() const { return outcome; }
     float downTime() const { return knockedOut; }
     void writeBattle(std::ostream& out,const Player& hero,std::span<const Defender> allies) const;

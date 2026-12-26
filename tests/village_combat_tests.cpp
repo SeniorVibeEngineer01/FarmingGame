@@ -80,6 +80,21 @@ void checkRaids(SDL_Renderer* renderer) {
     flank.addFighter(corner,C::Guard);
     for (int i=0;i<560 && flank.ending()==End::None;++i) flank.update(.25,hero,land);
     check(flank.ending()==End::Escape,"A lone guard rounds the workshop to reach the hall");
+    Battle pair;
+    pair.defend(home);
+    std::ostringstream rush;
+    rush<<"DEFENCE1 1 50 2 0 0 25 "<<home.x-230<<' '<<home.y<<'\n';
+    for (float dx:{-58.f,58.f}) {
+        pair.addFighter({home.x+dx,home.y},C::Guard);
+        rush<<"5 "<<home.x+dx<<' '<<home.y<<" 1\n";
+    }
+    std::istringstream simultaneous(rush.str());
+    check(pair.readBattle(simultaneous,hero,land,{}),"Load two raiders at the hall");
+    pair.update(.01,hero,land);
+    check(pair.lethalHallHitIn(5)>0,"Two simultaneous blows can be lethal together");
+    pair.strike(0,100,land);
+    check(!pair.lethalHallHitIn(5),"One surviving guard cannot take the last two hit points");
+
     for (int base : {1,2}) {
         Battle attack;
         attack.defend(home);
@@ -89,6 +104,17 @@ void checkRaids(SDL_Renderer* renderer) {
         record<<"DEFENCE1 1 50 1 0 0 25 "<<home.x-230<<' '<<home.y<<"\n5 "<<foe.x<<' '<<foe.y<<" 1\n";
         std::istringstream snapshot(record.str());
         check(attack.readBattle(snapshot,hero,land,{}),"Load a fallen hero during a siege");
+        for (int i=0;i<40 && !attack.lethalHallHitIn(.46f);++i) attack.update(.1,hero,land);
+        check(attack.lethalHallHitIn(.46f)>0 && attack.hall().health==1 && attack.ending()==End::None,
+              "Identify the committed lethal blow before damage, including the golem stomp");
+        auto savedHall=attack;
+        savedHall.strike(0,100,land);
+        check(!savedHall.lethalHallHitIn(.46f),"Defeating the attacker cancels the camera cue");
+        if (base==1) {
+            savedHall=attack;
+            check(savedHall.repair(C::Hall,0,land,hero.getFootPosition(),{}) && !savedHall.lethalHallHitIn(.46f),
+                  "Repairing above lethal damage cancels the camera cue");
+        }
         for (int i=0;i<40;++i) attack.update(.25,hero,land);
         check(attack.ending()==(base==2?End::Awakening:End::Pardon) && attack.downTime()>0,
               "The winning force determines the fallen hero's ending");

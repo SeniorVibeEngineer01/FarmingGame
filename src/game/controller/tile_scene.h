@@ -32,6 +32,7 @@
 #endif
 
 class StoryMemory;
+class Sunrise;
 
 class TileScene : public Scene {
 public:
@@ -126,8 +127,7 @@ private:
     void updateFall(double dt);
     void renderFall(int w,int h);
     decltype(actionIcons) hallImpact{nullptr,SDL_DestroyTexture};
-    static constexpr int framesPerShot=40, storyFrames=5*framesPerShot;
-    static constexpr double frameSeconds=.08, storyDuration=storyFrames*frameSeconds;
+    static constexpr double shotSeconds=3.2, storyDuration=5*shotSeconds;
     bool finished() const { return skeleton.ending()!=SkeletonEncounter::Ending::None; }
     void returnToWorld();
     void leaveOverview();
@@ -141,9 +141,9 @@ private:
     UIManager mapUI{renderer}, endingUI{renderer};
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> pins{
         FigureAnimations::load(renderer,"assets/tactical_pins.png"),SDL_DestroyTexture};
-    std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> story{nullptr,SDL_DestroyTexture};
-    decltype(story) nextStoryPage{nullptr,SDL_DestroyTexture};
-    int storyPage=-1;
+    std::unique_ptr<Sunrise> film;
+    bool inGrove=false;
+    void prepareFilm(bool grove);
     void drawTradePaths();
     void drawTrade(int index, bool stall);
     void followTrader(int index);

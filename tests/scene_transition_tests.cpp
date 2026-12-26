@@ -18,6 +18,7 @@
 #include "game/view/exploration_clouds.h"
 #include "game/model/iso_bases.h"
 #include "game/view/strategy_atlas.h"
+#include "game/view/sunrise.h"
 #include "game/view/village_levels_art.h"
 #include "game/view/village_panel.h"
 #include "game/view/electric_bee.h"
@@ -309,6 +310,46 @@ static void checkBuildingAnimation() {
     SDL_DestroySurface(screen);
 }
 
+// Hold the camera, poses and playback time constant. Only a change to the
+// actual scene data should change the corresponding pixels in these shots.
+static void checkFilmLighting(SDL_Renderer* renderer) {
+    TileModel meadow({},+[](int,int){return Biome::GRASS;});
+    TileModel snow({},+[](int,int){return Biome::SNOW;});
+    const auto hall=TileModel::tileToWorld(74,74);
+    const auto capture=[&](TileModel& terrain,Daylight light,int rank) {
+        VillageFilm take{terrain,hall,light,1,1,1,false,{}};
+        take.sites.push_back({TileModel::tileToWorld(78,74),StrategyCampaign::Tower,rank,false});
+        Sunrise view(renderer,take);
+        view.render(renderer,640,480,1.,GameSettings::High);
+        auto* frame=SDL_RenderReadPixels(renderer,nullptr);
+        require(frame,"Read the lit landscape");
+        std::vector<int> samples;
+        for (int y=80;y<400;y+=3) for (int x=0;x<640;x+=3) {
+            Uint8 r,g,b,a;
+            require(SDL_ReadSurfacePixel(frame,x,y,&r,&g,&b,&a),"Read a village pixel");
+            samples.push_back(r+g+b);
+        }
+        SDL_DestroySurface(frame);
+        return samples;
+    };
+    DayCycle clock;
+    const auto day=capture(meadow,clock.light(),1);
+    const auto snowy=capture(snow,clock.light(),1);
+    const auto upgraded=capture(meadow,clock.light(),20);
+    clock.advance(DayCycle::period*.5);
+    const auto night=capture(meadow,clock.light(),1);
+    int changed=0,structure=0,brightness=0,darkness=0;
+    for (size_t i=0;i<day.size();++i) {
+        changed+=std::abs(day[i]-snowy[i])>50;
+        structure+=std::abs(day[i]-upgraded[i])>30;
+        brightness+=day[i];
+        darkness+=night[i];
+    }
+    require(changed>600,"The camera samples the selected region's terrain");
+    require(structure>25,"The shot contains the actual watchtower level");
+    require(darkness>0 && darkness<brightness*.8,"The same scene uses moonlight at midnight");
+}
+
 static void checkRegionalRestart(SDL_Renderer* renderer) {
     namespace fs=std::filesystem;
     const auto folder=fs::temp_directory_path()/("defeat-test-"+std::to_string(SDL_GetPerformanceCounter()));
@@ -359,28 +400,38 @@ static void checkRegionalRestart(SDL_Renderer* renderer) {
         const auto start=ended.find("DEFENCE1 ");
         ended.replace(start,ended.find('\n',start)-start,
             "DEFENCE1 1 88 0 "+std::to_string(outcome)+(outcome==1?" 4 0 ":" 0 20 ")+"0 2048");
+        // Each film carries the lighting of the save, from dawn to moonlight.
+        const char* times[]{"192","0","523"};
+        ended.replace(ended.find("DAY1 455"),8,std::string("DAY1 ")+times[outcome-1]);
         std::ofstream(save)<<ended;
         scenes.enterScene(std::make_unique<TileScene>(renderer,scenes,region));
-        const char* titles[]{"escape","awakening","pardon"};
-        for (int page=0;page<10;++page) {
-            const auto path=std::string("assets/village_")+titles[outcome-1]+"_"+std::to_string(page)+".png";
-            auto* film=IMG_Load(getAssetPath(path).c_str());
-            require(film,"Load reference footage for this outcome");
-            scenes.update(page==0 ? .82 : 1.6);
+        const auto* capture=SDL_getenv("FARMING_FILM_DIR");
+        std::set<unsigned> views;
+        for (int frame=0;frame<200;++frame) {
+            scenes.update(frame==0 ? .04 : .08);
+            if (!capture && frame%20!=9) continue;
             scenes.render(60);
             auto* screen=SDL_RenderReadPixels(renderer,nullptr);
             require(screen,"Capture a shot of the defeat story");
-            // Frame 10 on each page. The 480x240 picture occupies 640x320 at y=80.
-            for (int y=0;y<80;y+=5) for (int x=0;x<160;x+=7) {
-                Uint8 r,g,b,a,rr,gg,bb,aa;
-                require(SDL_ReadSurfacePixel(film,960+3*x+1,480+3*y+1,&rr,&gg,&bb,&aa) &&
-                        SDL_ReadSurfacePixel(screen,4*x+1,80+4*y+1,&r,&g,&b,&a) &&
-                        r==rr && g==gg && b==bb,"Match the shot, timing and camera framing");
+            if (capture) {
+                const auto name=std::string(capture)+"/film-"+std::to_string((outcome-1)*200+frame)+".png";
+                require(IMG_SavePNG(screen,name.c_str()),"Save the optional film preview");
+            }
+            if (frame%20==9) {
+                unsigned signature=0,lit=0;
+                for (int y=80;y<400;y+=7) for (int x=0;x<640;x+=7) {
+                    Uint8 r,g,b,a;
+                    require(SDL_ReadSurfacePixel(screen,x,y,&r,&g,&b,&a),"Read the cinematic viewport");
+                    signature=signature*31u+r+g*256u+b*65536u;
+                    lit+=r+g+b>28;
+                }
+                require(lit>2500,"The panoramic backdrop fills the cinematic viewport");
+                views.insert(signature);
             }
             SDL_DestroySurface(screen);
-            SDL_DestroySurface(film);
         }
-        if (outcome==1) scenes.update(.8);
+        require(views.size()==10,"The camera and cast move through all five shots");
+        if (outcome==1) scenes.update(.05);
         else click(scenes,590,440);
         require(scenes.handlesEscape() && read(save)==ended,"Finishing or skipping cannot restart the region");
         scenes.render(60);
@@ -1284,6 +1335,7 @@ int main() {
     checkMapZoom();
     checkVillageRaster();
     checkBuildingAnimation();
+    checkFilmLighting(renderer);
     checkRegionalRestart(renderer);
     checkElectricBee(renderer);
     checkSkeletonCombat(renderer);

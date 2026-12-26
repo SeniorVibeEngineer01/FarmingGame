@@ -61,6 +61,7 @@ android {
 tasks.register('copyGameAssets', Sync) {
     from '../../assets'
     include '*.png', '*.json', '*.wav'
+    exclude 'village_escape_*.png', 'village_awakening_*.png', 'village_pardon_*.png'
     into 'src/main/assets/assets'
 }
 

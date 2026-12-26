@@ -2,6 +2,7 @@
 #include "map_camera.h"
 #include "scene_factory.h"
 #include "game/view/defeat_shot.h"
+#include "game/view/sunrise.h"
 #include <chrono>
 
 namespace {
@@ -168,9 +169,9 @@ void TileScene::updateFall(double dt) {
     skeleton.finishHallStrike(elapsed);
     tileRenderer.update(elapsed);
     campArt.update(elapsed);
-    if (next>=film) {
+    if (next>=DefeatShot::film) {
         fallFrame=0;
-        endingTime=(next-film)/fps;
+        endingTime=(next-DefeatShot::film)/fps;
     } else fallFrame=next;
 }
 
@@ -200,6 +201,7 @@ void TileScene::renderFall(int w,int h) {
     renderVillage(w,h);
     camera=start;
     fadeToBlack(renderer,fallFrame);
+    if (fallFrame>=63 && !film) prepareFilm(false);
 }
 
 void TileScene::handleEnding(SDL_Event& event,int w,int h) {
@@ -214,51 +216,70 @@ void TileScene::handleEnding(SDL_Event& event,int w,int h) {
         endingTime=storyDuration;
 }
 
+void TileScene::prepareFilm(bool grove) {
+    using C=StrategyCampaign;
+    VillageFilm take{tileModel,houses[0],dayCycle.light(),int(skeleton.ending()),skeleton.playerLevel(),1,grove,{}};
+    if (grove) {
+        // Find an actual surviving stand in this region. Look out from a
+        // dry clearing, preserving the local elevation and felled trees.
+        const auto center=TileModel::worldToTile(take.hall.x,take.hall.y);
+        float best=0;
+        for (int dy=-40;dy<=40;++dy) for (int dx=-40;dx<=40;++dx) {
+            const int x=int(center.x)+dx,y=int(center.y)+dy;
+            if (x<6 || y<6 || x>=TILE_SIZE-4 || y>=TILE_SIZE-4) continue;
+            const auto tree=tileModel.tree(y*TILE_SIZE+x);
+            if (!tree) continue;
+            const auto clearing=TileModel::tileToWorld(x-4,y-4);
+            if (!tileModel.fitsSurface(clearing,false) || !tileModel.canOccupy(clearing)) continue;
+            float score=2.f-std::hypot(float(dx),float(dy))*.025f;
+            for (int row=-2;row<=2;++row) for (int col=-2;col<=2;++col)
+                if (tileModel.tree((y+row)*TILE_SIZE+x+col)) ++score;
+            if (score>best) {
+                best=score;
+                take.hall=TileModel::tileToWorld(x-1,y-1);
+            }
+        }
+    }
+    for (const auto& building:bases.buildings) {
+        if (building.enemy || building.kind==C::Hall) continue;
+        const VillageUpgrades::Target site{VillageUpgrades::Village,buildingSlot(building)};
+        if (upgrades.health(site).first>0)
+            take.sites.push_back({building.foot,building.kind,upgrades.level(site),false});
+    }
+    for (const auto& f:skeleton.fighters()) {
+        if (f.isBuilding() && f.health>0) take.sites.push_back({f.position,f.kind,f.level,true});
+        if (take.ending==2 ? f.isGolem() : f.kind==C::DarkMarshal) take.opponentLevel=f.level;
+    }
+    film.reset();
+    film=std::make_unique<Sunrise>(renderer,take);
+    inGrove=grove;
+}
+
 void TileScene::renderEnding(int w,int h) {
     struct Story {
-        const char* prefix;
         const char* title;
         std::array<const char*,5> lines;
     };
     static constexpr Story films[]{
-        {"assets/village_escape_","DIE LETZTE FLUCHT",
+        {"DIE LETZTE FLUCHT",
             {"Im Turm verstummt die Glocke.", "Ein einziger Samen bleibt.",
-             "Hinter dir bricht der Steg.", "", "Am Horizont liegt fruchtbares Land."}},
-        {"assets/village_awakening_","ERWACHEN IM MONDHAIN",
-            {"Brummfels holt zum letzten Schritt aus.", "", "Ein Tropfen weckt dich.",
-             "Die Luft riecht nach Regen.", "Du kennst diesen Wald nicht."}},
-        {"assets/village_pardon_","DIE GNADE DES MARSCHALLS",
-            {"Die Halle schweigt.", "Der Marschall hebt die Klinge.",
-             "", "Das Schwert sinkt.", "Geh. Lass wieder etwas wachsen."}}
+             "Die Wachen kommen.", "Du folgst seinem Licht.", "Hier wird wieder etwas wachsen."}},
+        {"ERWACHEN IM MONDHAIN",
+            {"Brummfels holt zum letzten Schritt aus.", "Der Boden gibt nach.", "Ein Licht zwischen den Zweigen.",
+             "Ein Tropfen weckt dich.", "Wie bist du hierhergekommen?"}},
+        {"DIE GNADE DES MARSCHALLS",
+            {"Die Halle schweigt.", "Der Marschall sammelt seine Kraft.",
+             "Er erkennt das Licht in dir.", "Er laesst dich gehen.", "Geh. Lass wieder etwas wachsen."}}
     };
-    const auto& film=films[static_cast<int>(skeleton.ending())-1];
+    const auto& scene=films[static_cast<int>(skeleton.ending())-1];
     SDL_SetRenderDrawColor(renderer,10,10,26,255);
     SDL_RenderClear(renderer);
-
-    // Each 4x5 page fits a 2048px texture. Keep only the current page and its successor.
-    constexpr int width=480, height=240, columns=4, perPage=columns*5;
-    const int frame=std::min(storyFrames-1,static_cast<int>(endingTime/frameSeconds));
-    const int page=frame/perPage, cell=frame%perPage;
-    const auto loadPage=[&](int index) {
-        const auto path=film.prefix+std::to_string(index)+".png";
-        return FigureAnimations::load(renderer,path.c_str());
-    };
-    if (page!=storyPage) {
-        if (page==storyPage+1 && nextStoryPage) story=std::move(nextStoryPage);
-        else {
-            nextStoryPage.reset();
-            story.reset(loadPage(page));
-        }
-        storyPage=page;
-    }
-    if (cell==perPage-5 && !nextStoryPage && (page+1)*perPage<storyFrames)
-        nextStoryPage.reset(loadPage(page+1));
-
+    const bool awakening=skeleton.ending()==SkeletonEncounter::Ending::Awakening;
+    const bool grove=awakening && endingTime>=2*shotSeconds;
+    if (!film || inGrove!=grove) prepareFilm(grove);
+    film->render(renderer,w,h,endingTime,sceneManager.settings.quality);
     const float scale=std::min(w/480.f,h/270.f);
-    const float top=std::round((h-height*scale)*.5f);
-    const SDL_FRect image{std::round((w-width*scale)*.5f),top,width*scale,height*scale};
-    const SDL_FRect source{float(cell%columns*width),float(cell/columns*height),width,height};
-    if (story) SDL_RenderTexture(renderer,story.get(),&source,&image);
+    const float top=std::round((h-240*scale)*.5f);
 
     const auto label=[&](const char* line,float y,SDL_Color color,int font) {
         Text text(font,color,1,renderer);
@@ -268,9 +289,9 @@ void TileScene::renderEnding(int w,int h) {
     };
     const int font=std::clamp(int(scale*1.8f),1,4);
     if (endingTime<storyDuration) {
-        const int shot=frame/framesPerShot;
-        if (shot==0) label(film.title,top*.5f,gold,font);
-        const auto line=film.lines[shot];
+        const int shot=std::min(4,int(endingTime/shotSeconds));
+        if (shot==0) label(scene.title,top*.5f,gold,font);
+        const auto line=scene.lines[shot];
         if (*line) label(line,h-top*.5f,paper,font);
         if (shot==0 && w>=520) {
             Text hint(w>=740?2:1,{176,173,190,255},1,renderer);
@@ -283,4 +304,6 @@ void TileScene::renderEnding(int w,int h) {
         endingUI.render(0,w+10);
     }
     fadeToBlack(renderer,DefeatShot::film+endingTime*DefeatShot::fps);
+    if (awakening && std::abs(endingTime-2*shotSeconds)<.8)
+        fadeToBlack(renderer,DefeatShot::film+std::abs(endingTime-2*shotSeconds)*DefeatShot::fps);
 }

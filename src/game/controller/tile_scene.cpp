@@ -4,6 +4,7 @@
 #include "scene_factory.h"
 #include "game/view/upgrade_menu.h"
 #include "game/view/defeat_shot.h"
+#include "game/view/sunrise.h"
 #include <fstream>
 #include <numbers>
 

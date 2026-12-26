@@ -41,6 +41,23 @@ void checkRaids(SDL_Renderer* renderer) {
     check(!raid.raiders() && raid.approaching()==1,"The player gets a warning before departure");
     raid.update(.25,hero,land);
     check(raid.raiders()==1 && !raid.fighters()[2].raiding,"The first patrol leaves the Marshal at home");
+    auto peace=raid;
+    peace.addBuilding({home.x+430,home.y},C::Hall,35,2);
+    peace.addFighter({home.x+450,home.y},C::Guard,TroopLook::Brummfels,2);
+    peace.addBuilding(hero.getFootPosition(),C::Tower,25,1);
+    peace.addFriendlyTower(post);
+    peace.setTarget(0);
+    peace.setTruces(1);
+    check(!peace.hasTarget() && !peace.raiders() && peace.approaching()==2,
+          "The Marshal withdraws his patrol but Brummfels is still hostile");
+    peace.strike(0,100,land);
+    peace.setTruces(2);
+    for (int i=0;i<650;++i) peace.update(.25,hero,land);
+    check(!peace.approaching() && !peace.raiders() && peace.health()==Battle::enemyMaxHealth &&
+          peace.remainingPlayerHealth()==Battle::playerMaxHealth && !peace.threatened(hero.getFootPosition()),
+          "A truce stops attacks and tower fire in both directions");
+    peace.setTruces(0);
+    check(peace.approaching()==2,"Replaying restores the next opponent");
     for (int i=0;i<150 && raid.wall(0).health;++i) {
         raid.update(.25,hero,land);
         check(raid.hall().health==10,"A blocking segment takes hits before the hall");

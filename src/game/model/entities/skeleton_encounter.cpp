@@ -64,7 +64,7 @@ std::optional<std::size_t> SkeletonEncounter::targetAt(float x, float y, TileMod
     const SDL_FPoint click{x,y};
     for (std::size_t i = 0; i < enemies.size(); ++i) {
         const auto& enemy = enemies[i];
-        if (enemy.health <= 0) continue;
+        if (enemy.health <= 0 || allied(enemy.base)) continue;
         const auto p = enemy.position;
         const float base = p.y - terrain.getElevationAtWorld(p.x,p.y);
         auto box = atlas ? atlas->spriteBounds(enemy.kind, true, {p.x,base}, 2.0f,enemy.look)
@@ -89,7 +89,7 @@ std::optional<std::size_t> SkeletonEncounter::targetAt(float x, float y, TileMod
 
 bool SkeletonEncounter::canStrike(std::size_t index, SDL_FPoint foot, TileModel& terrain,
                                   float reach, bool allowWater) const {
-    return index < enemies.size() && inReach(terrain,foot,enemies[index],reach,allowWater);
+    return index < enemies.size() && !allied(enemies[index].base) && inReach(terrain,foot,enemies[index],reach,allowWater);
 }
 
 SDL_FPoint SkeletonEncounter::approach(std::size_t index, SDL_FPoint foot, TileModel& terrain, bool allowWater) const {
@@ -103,6 +103,7 @@ SDL_FPoint SkeletonEncounter::approach(std::size_t index, SDL_FPoint foot, TileM
 void SkeletonEncounter::strike(std::size_t index, int damage, TileModel& terrain) {
     if (index >= enemies.size() || enemies[index].health <= 0) return;
     auto& enemy = enemies[index];
+    if (allied(enemy.base)) return;
     enemy.health = std::max(0,enemy.health-damage);
     enemy.hitFlash = 0.2f;
     if (enemy.health != 0) return;
@@ -199,7 +200,8 @@ bool SkeletonEncounter::updateTower(Fighter& tower, float elapsed, SDL_FPoint he
     // A home tower selects enemy indices. Hostile towers use 0 for the hero, then 1-based ally slots.
     const bool friendly = tower.base == 0;
     const auto available = [&](std::size_t index) {
-        if (friendly) return index < enemies.size() && enemies[index].health > 0 && !enemies[index].isBuilding();
+        if (friendly) return index < enemies.size() && !allied(enemies[index].base) &&
+            enemies[index].health > 0 && !enemies[index].isBuilding();
         return index == 0 ? heroAvailable : index <= allies.size() && allies[index-1].health > 0;
     };
     const auto position = [&](std::size_t index) {
@@ -263,6 +265,12 @@ void SkeletonEncounter::update(double dt, Player& player, TileModel& terrain, st
     }
     for (auto& enemy : enemies) {
         if (enemy.health <= 0) continue;
+        if (allied(enemy.base)) {
+            // Use the ordinary retreat path, even if a truce interrupted a siege.
+            if (!enemy.isBuilding()) updateEnemy(enemy,terrain,foot,false,false,elapsed);
+            else enemy.hitFlash=std::max(0.f,enemy.hitFlash-elapsed);
+            continue;
+        }
         if (enemy.isBuilding()) {
             enemy.hitFlash = std::max(0.0f,enemy.hitFlash-elapsed);
             if (enemy.kind != StrategyCampaign::Tower || !updateTower(enemy,elapsed,foot,grounded,allies)) continue;
@@ -340,7 +348,8 @@ void SkeletonEncounter::renderEnemy(const Fighter& enemy, SDL_Renderer* renderer
     const float y = (enemy.position.y - terrain.getElevationAtWorld(enemy.position.x, enemy.position.y)) * zoom + oy;
     const float scale = 2.0f * zoom;
     const bool selected = marked || (target && &enemies[*target] == &enemy);
-    const auto tone=selected ? StrategySprites::HealthTone::Gold : StrategySprites::HealthTone::Hostile;
+    const auto tone=allied(enemy.base) ? StrategySprites::HealthTone::Friendly :
+        selected ? StrategySprites::HealthTone::Gold : StrategySprites::HealthTone::Hostile;
     if (enemy.isBuilding()) {
         StrategyCampaign::Entity building;
         building.kind = enemy.kind;
@@ -470,7 +479,7 @@ void SkeletonEncounter::performStrike(TileModel& terrain, Player& player, SDL_FP
     float best = reach;
     for (std::size_t i = 0; i < enemies.size(); ++i) {
         const auto& enemy = enemies[i];
-        if (!inReach(terrain,foot,enemy,best)) continue;
+        if (allied(enemy.base) || !inReach(terrain,foot,enemy,best)) continue;
         closest = i;
         best = distance(foot,attackPoint(enemy,foot));
     }

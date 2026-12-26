@@ -69,8 +69,22 @@ void SkeletonEncounter::finishHallStrike(float seconds) {
     }
 }
 
+void SkeletonEncounter::setTruces(int count) {
+    if (count==truces) return;
+    truces=count;
+    setTarget(target);
+    for (auto& f:enemies) {
+        if (!allied(f.base)) continue;
+        f.victim.reset();
+        f.windup=f.strikeAnimation=f.shotTime=0;
+        f.siegeTarget=-1;
+        f.raiding=false;
+    }
+}
+
 int SkeletonEncounter::approaching() const {
     for (int base : {1+wave%2,2-wave%2}) {
+        if (allied(base)) continue;
         bool hall=false,army=false;
         for (const auto& f : enemies) {
             if (f.base!=base || f.health<=0) continue;
@@ -88,7 +102,7 @@ bool SkeletonEncounter::safeToRebuild(const Fighter& site, SDL_FPoint hero, std:
         std::none_of(allies.begin(),allies.end(),[&](const auto& a){
             return a.health>0 && distance(a.position,site.position)<36;
         }) && std::none_of(enemies.begin(),enemies.end(),[&](const Fighter& f){
-            return f.health>0 && !f.isBuilding() && distance(f.position,site.position)<120;
+            return !allied(f.base) && f.health>0 && !f.isBuilding() && distance(f.position,site.position)<120;
         });
 }
 
@@ -129,6 +143,7 @@ void SkeletonEncounter::updateDefence(float elapsed,TileModel& terrain,Player& p
         }
     }
     stronghold.hitFlash=std::max(0.f,stronghold.hitFlash-elapsed);
+    if (allied(2)) return;
     waveClock=std::max(0.f,waveClock-elapsed);
     if (waveClock>0) return;
     const int base=approaching();

@@ -95,11 +95,12 @@ void TileScene::drawOverviewPins(int w,int h) {
     if (skeleton.remainingPlayerHealth()) pin(3,player->getFootPosition(),size+1);
     for (const auto& f:skeleton.fighters()) {
         if (f.kind==StrategyCampaign::Hall) health[f.base]=f.health;
-        if (!f.isBuilding() && f.health>0 && !f.raiding) pin(4,f.position,size);
+        if (!f.isBuilding() && f.health>0 && !f.raiding) pin(skeleton.allied(f.base)?3:4,f.position,size);
     }
     for (int base=0;base<3;++base) {
-        const auto p=pin(health[base]?base:6,houses[base],size+1);
-        Text label(int(size),base==0?mint:paper,1,renderer);
+        const bool friendly=base==0 || skeleton.allied(base);
+        const auto p=pin(health[base]?(friendly?0:base):6,houses[base],size+1);
+        Text label(int(size),friendly?mint:paper,1,renderer);
         centered(label,p.x,p.y-17-12*size,std::string(i18n::tr(names[base]))+"  "+
             (health[base]?std::to_string(health[base])+i18n::tr(" LP"):i18n::tr("GEFALLEN")));
     }

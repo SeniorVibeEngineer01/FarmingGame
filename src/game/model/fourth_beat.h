@@ -13,8 +13,7 @@ struct StoryLine {
     const char* second=nullptr;
 };
 
-// Shared memories unlocked by the hero in a village. The events in a
-// memory never resurrect a fallen leader or change the live battle.
+// Shared memories and truces in one village. Fallen leaders stay fallen.
 struct FourthBeat {
     enum Step {
         Wake, Needle, Order, Ray, Clash, Scar, Echo, Repeat, Truce,
@@ -42,6 +41,9 @@ struct FourthBeat {
     bool exploring() const { return step==Workshop; }
     bool inLab() const { return exploring() || step==Memory; }
     bool ended() const { return step==Beacon || step==Silence; }
+    // The Marshal joins first. Derive both truces from the chapter so old
+    // saves and replays need no additional campaign state.
+    int allies() const { return step>=Brother ? 2 : step>=Truce ? 1 : 0; }
     bool visited() const { return (memories & (1u<<station))!=0; }
     int found() const { return std::popcount(memories); }
 

@@ -109,6 +109,7 @@ void TileScene::populateVillage() {
         }
         if (region.active && sceneManager.chronicle!=SceneManager::Disabled) {
             loadStoryArt();
+            if (tale) skeleton.setTruces(tale->allies());
             if (!tale && !villageSave.empty()) {
                 std::ifstream old(sceneManager.villageDirectory/"story"/"pulse.txt");
                 FourthBeat progress;
@@ -541,7 +542,10 @@ void TileScene::updateAllies(float elapsed) {
         // Returning to rest starts at the neutral pose, even midway through the global gesture cycle.
         if (order.motion.clip!=UnitClip::Idle) order.motion.idleSeconds=0;
         else if (order.motion.idleSeconds>=0) order.motion.idleSeconds+=elapsed;
-        if (order.enemy && skeleton.fighters()[*order.enemy].health <= 0) order.enemy.reset();
+        if (order.enemy) {
+            const auto& target=skeleton.fighters()[*order.enemy];
+            if (target.health<=0 || skeleton.allied(target.base)) order.enemy.reset();
+        }
         if (!order.enemy && !order.destination) {
             // Idle troops retaliate against watchtowers within weapon reach.
             // Never interrupt a move order or chase a distant tower on their own.

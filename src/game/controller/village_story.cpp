@@ -251,6 +251,7 @@ void TileScene::respond(int answer) {
         if (reading) memory->update(0,*tale);
     }
     response=0;
+    skeleton.setTruces(tale->allies());
     storySaveFailed=!saveVillage();
 }
 

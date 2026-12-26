@@ -168,10 +168,33 @@ def bee_shots():
                 raise ValueError(f"Bee lens must stay with its owner in {sheet} {c}")
 
 
+def check_upgrade_steps(label, levels):
+    # Compare the same animation phase. Ignore faint tint shifts and transparent padding.
+    previous = None
+    for level, rows in enumerate(levels, 1):
+        sprite = b"".join(rows)
+        if previous is not None:
+            area = changed = 0
+            for i in range(0, len(sprite), 4):
+                if not (sprite[i+3] or previous[i+3]):
+                    continue
+                area += 1
+                if sprite[i+3] != previous[i+3] or any(abs(sprite[j]-previous[j]) >= 38 for j in range(i, i+3)):
+                    changed += 1
+            if changed * 20 < area:
+                raise ValueError(f"{label} levels {level-1} and {level} differ on less than 5% of visible pixels")
+        previous = sprite
+
+
 def village():
     walls = atlas("village_walls", (448, 252))
-    check_distinct("wall levels and ruin", [extract(walls, i % 7 * 64, i // 7 * 84, 64, 84)
-                                            for i in range(21)])
+    blocks = [extract(walls, i % 7 * 64, i // 7 * 84, 64, 84) for i in range(21)]
+    check_distinct("wall levels and ruin", blocks)
+    check_upgrade_steps("wall", blocks[:20])
+    hut = atlas("village_builder_hut", (576, 1200))
+    huts = [extract(hut, frame*72, rank*60, 72, 60) for rank in range(20) for frame in range(8)]
+    check_distinct("builder hut", huts)
+    check_upgrade_steps("builder hut", huts[::8])
     pins = atlas("tactical_pins", (84, 12))
     check_distinct("map symbols", [extract(pins, i * 12, 0, 12, 12) for i in range(7)])
     for story in ("escape", "awakening", "pardon"):
@@ -204,14 +227,19 @@ def village():
                         raise ValueError(f"Building outside renderer bounds at {x},{y}")
                     views.append(extract(buildings, x, y, w, h))
             check_distinct(f"building {kind} side {enemy}", views)
+            check_upgrade_steps(f"building {kind} side {enemy}", views[::8])
     depot = atlas("village_depot", (1296, 1360))
     doors = [extract(depot, col*81, rank*68, 81, 68) for rank in range(20) for col in range(16)]
     check_distinct("ore depot", doors)
+    for side in range(2):
+        check_upgrade_steps(f"ore depot side {side}", doors[8*side::16])
     if any(door[-1][x*4:x*4+4] != bytes((170, 174, 175, 255)) for door in doors for x in (37, 43)):
         raise ValueError("Depot rails do not meet the track")
     posts = atlas("village_posts", (1024, 1920))
-    check_distinct("trade buildings", [extract(posts, (i%16)*64, (i//16)*64, 64, 64)
-                                       for i in range(60*8)])
+    shops = [extract(posts, (i%16)*64, (i//16)*64, 64, 64) for i in range(60*8)]
+    check_distinct("trade buildings", shops)
+    for kind in range(3):
+        check_upgrade_steps(f"trade building {kind}", shops[8*kind::24])
     for name, size, columns, count in (("village_trade", (600, 169), 12, 36),
                                        ("mine_cart", (256, 544), 8, 136)):
         cell = size[0]//columns

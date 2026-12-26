@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "id": "morgenhain-hauptmenue-26",
+  "width": 120,
+  "height": 48,
+  "palette": {
+    "I": "201934"
+  },
+  "layers": [
+    {
+      "name": "clear",
+      "ops": []
+    }
+  ],
+  "animations": {
+    "base": {
+      "durations": [
+        100
+      ],
+      "tracks": {},
+      "cels": {}
+    },
+    "crest": {
+      "durations": [
+        100
+      ],
+      "tracks": {},
+      "cels": {},
+      "actors": [
+        {
+          "project": "morgenhain-goldlaub-26",
+          "animation": "base",
+          "x": 0,
+          "y": 11
+        },
+        {
+          "project": "morgenhain-goldlaub-26",
+          "animation": "base",
+          "x": 77,
+          "y": 11,
+          "flip": true
+        },
+        {
+          "project": "morgenhain-abzeichen-26",
+          "animation": "base",
+          "x": 36,
+          "y": 0
+        }
+      ]
+    }
+  }
+}

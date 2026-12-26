@@ -170,6 +170,8 @@ set(GAME_PCH
 target_precompile_headers(FarmingGameScenes PRIVATE ${GAME_PCH})
 target_link_libraries(FarmingGame PRIVATE FarmingGameScenes)
 if(WIN32)
+    enable_language(RC)
+    target_sources(FarmingGame PRIVATE platform/windows/morgenhain.rc)
     target_link_libraries(FarmingGameScenes PUBLIC ws2_32)
 endif()
 
@@ -230,6 +232,8 @@ set(GAME_ASSETS
         "${ASSETS_DIR}/world_icons.png"
         "${ASSETS_DIR}/journey.png"
         "${ASSETS_DIR}/morgenhain.png"
+        "${ASSETS_DIR}/morgenhain_crest.png"
+        "${ASSETS_DIR}/morgenhain_icon.png"
         "${ASSETS_DIR}/sunrise.png"
         "${ASSETS_DIR}/village_actions.png"
         "${ASSETS_DIR}/tutorial_pointer.png"
@@ -287,6 +291,15 @@ if(APPLE)
     # macOS/iOS: Gather all files and register them as Apple Bundle resources.
     # This automatically packages them inside FarmingGame.app/Contents/Resources/
     set(APPLE_RESOURCES ${GAME_ASSETS})
+    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        set(APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/platform/ios/Assets.xcassets")
+        set_target_properties(FarmingGame PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+    else()
+        set(APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/platform/macos/morgenhain.icns")
+        set_target_properties(FarmingGame PROPERTIES MACOSX_BUNDLE_ICON_FILE morgenhain.icns)
+    endif()
+    target_sources(FarmingGame PRIVATE "${APP_ICON}")
+    set_source_files_properties("${APP_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
     # Associate resources with the binary
     target_sources(FarmingGame PRIVATE ${APPLE_RESOURCES})

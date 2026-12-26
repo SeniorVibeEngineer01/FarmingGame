@@ -1,4 +1,6 @@
 #include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
+#include "game/core/consts.h"
 #include "game/controller/start_menu.h"
 #include "game/i18n/language.h"
 #include "game/controller/tile_scene.h"
@@ -199,6 +201,18 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
         require(SDL_ReadSurfacePixel(screen.image,x,y,&c.r,&c.g,&c.b,&c.a),"Read a title screen pixel");
         return c;
     };
+    // At 960x540 the crest shows the 48px launcher portrait at double size.
+    auto* badge=IMG_Load(getAssetPath("assets/morgenhain_icon.png").c_str());
+    require(badge && badge->w==48 && badge->h==48,"Load the flower hero app icon");
+    for (int y=0;y<badge->h;++y) for (int x=0;x<badge->w;++x) {
+        SDL_Color pixel{};
+        require(SDL_ReadSurfacePixel(badge,x,y,&pixel.r,&pixel.g,&pixel.b,&pixel.a),"Read icon pixel");
+        if (!pixel.a) continue;
+        const auto actual=sample(432+2*x,16+2*y);
+        require(actual.r==pixel.r && actual.g==pixel.g && actual.b==pixel.b,
+                "The title crest matches the app portrait without cropping or stretching");
+    }
+    SDL_DestroySurface(badge);
     const auto sun=sample(197,117), sky=sample(197,12);
     require(sun.r>235 && sun.g>220 && sky.b>sky.r && sky.r+100<sun.r,
             "The lit sky and sun are visible outside the title");

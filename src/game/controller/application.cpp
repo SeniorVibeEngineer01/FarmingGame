@@ -3,6 +3,10 @@
 #include "start_menu.h"
 #include "game/audio/game_music.h"
 #include "engine/ui/text.h"
+#if defined(SDL_PLATFORM_LINUX) && !defined(SDL_PLATFORM_ANDROID)
+#include <SDL3_image/SDL_image.h>
+#include "game/core/consts.h"
+#endif
 #include <cstdio> // For std::snprintf
 #include <algorithm> // For std::max
 
@@ -47,6 +51,12 @@ bool Application::init() {
         return false;
     }
 
+#if defined(SDL_PLATFORM_LINUX) && !defined(SDL_PLATFORM_ANDROID)
+    if (auto* icon=IMG_Load(getAssetPath("assets/morgenhain_icon.png").c_str())) {
+        SDL_SetWindowIcon(window,icon);
+        SDL_DestroySurface(icon);
+    }
+#endif
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
     // Boot default scene

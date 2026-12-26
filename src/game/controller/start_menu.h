@@ -35,7 +35,7 @@ private:
     std::unique_ptr<SceneManager> game;
     std::unique_ptr<LanSession> lan;
     using Texture=std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)>;
-    Texture art,logo,worldArt;
+    Texture art,logo,crest,worldArt;
     Sunrise landscape;
     Page page=Home;
     int focus=0, binding=-1;

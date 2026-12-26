@@ -31,11 +31,23 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
         if (focus.tab==i) fill({box.x,box.y+box.h-2*s,box.w,2*s},mint);
         label(box,i18n::tr(tabs[i]),paper);
     }
-    const auto portrait=[&](U::Target t,int rank,SDL_FPoint foot,float scale) {
+    const auto portrait=[&](U::Target t,int rank,SDL_FPoint center,bool preview=false) {
         const int i=t.slot;
+        const float scale=preview ? 1.26f*s : s;
+        SDL_FPoint foot{center.x,center.y+(preview?20.5f:17.f)*s};
+        // Fit both dimensions. The wall and trade posts extend below their ground anchor.
+        const auto fit=[&](SDL_FRect bounds,bool withCart=false) {
+            const float width=preview ? (withCart?48:78)*widthScale : 40*s;
+            const float height=(preview?previewHeight-6:42)*s;
+            const float zoom=std::min(width/bounds.w,height/bounds.h);
+            foot.y=center.y-(bounds.y+bounds.h/2)*zoom;
+            return zoom;
+        };
         if (t.tab==U::Trade) {
-            if (i%2==0) atlas.drawPost(renderer,i/2,rank,foot,scale*1.22f);
-            else if (auto* art=traders.get(renderer,rank))
+            if (i%2==0) {
+                const float zoom=fit({-16,-30,32,32});
+                atlas.drawPost(renderer,i/2,rank,foot,zoom);
+            } else if (auto* art=traders.get(renderer,rank))
                 FigureAnimations::drawCell(renderer,art,12*(i/2)+8,12,50,50,{25,47},foot,scale*1.22f*32/50,SDL_FLIP_NONE);
         } else if (t.tab==U::Squad && (!i || !StrategyCampaign::flying(VillageRoster::home[i-1].kind))) {
             if (auto* art=friends.get(renderer,rank))
@@ -44,11 +56,26 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
             StrategyCampaign::Entity sprite;
             sprite.kind=t.tab==U::Village?levels.kind(i):VillageRoster::home[i-1].kind;
             const auto shape=atlas.spriteBounds(sprite.kind,false,{},1);
-            const float size=37*scale/std::max(shape.w,shape.h);
+            const float size=t.tab==U::Village ? fit(shape,sprite.kind==StrategyCampaign::Mine)
+                                               : 37*scale/std::max(shape.w,shape.h);
             StrategySprites::UnitMotion appearance;
             appearance.level=rank;
             appearance.clip=StrategyCampaign::flying(sprite.kind)?StrategySprites::UnitClip::Walk:StrategySprites::UnitClip::Idle;
+            // The hut's separate smoke plume reaches above its sprite.
+            const bool hut=sprite.kind==StrategyCampaign::BuilderHut;
+            SDL_Rect previous{};
+            const bool clipped=hut && SDL_RenderClipEnabled(renderer);
+            if (hut) {
+                const float half=(preview?previewHeight:52)*s/2;
+                SDL_Rect clip{int(center.x-45*s),int(center.y-half),int(90*s),int(2*half)};
+                if (clipped) {
+                    SDL_GetRenderClipRect(renderer,&previous);
+                    SDL_GetRectIntersection(&previous,&clip,&clip);
+                }
+                SDL_SetRenderClipRect(renderer,&clip);
+            }
             atlas.draw(renderer,sprite,foot,size,{255,255,255,255},appearance);
+            if (hut) SDL_SetRenderClipRect(renderer,clipped?&previous:nullptr);
         }
     };
     const int page=focus.slot/pageSize;
@@ -61,7 +88,7 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
         const auto box=item(n);
         fill(box,current?moss:navy);
         if (current) fill({box.x,box.y,3*s,box.h},amber);
-        portrait(t,rank,{box.x+23*s,box.y+43*s},s);
+        portrait(t,rank,{box.x+23*s,box.y+26*s});
         const float tx=box.x+46*s;
         label({tx,box.y+1*s,box.w-48*s,16*s},levels.name(t),current?amber:paper,true);
         const auto [hp,capacity]=levels.health(t);
@@ -98,15 +125,16 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
     const int first=std::clamp(rank-1,1,limit-2);
     for (int stage=first;stage<first+3;++stage) {
         const float left=3+(stage-first)*115.f;
-        const auto box=rect(left,top-55,113,53);
+        const auto box=rect(left,top-2-previewHeight,113,previewHeight);
         fill(box,stage==rank?moss:navy);
-        label(rect(left+5,top-54,28,51),std::to_string(stage),stage==rank?amber:muted);
+        label(rect(left+3,top-2-previewHeight,24,previewHeight),std::to_string(stage),stage==rank?amber:muted);
+        const float centerY=box.y+box.h/2;
         if (focus.tab==U::Village && levels.kind(focus.slot)==StrategyCampaign::Mine) {
-            portrait(focus,stage,{box.x+55*widthScale,box.y+47*s},s*1.22f);
+            portrait(focus,stage,{box.x+52*widthScale,centerY},true);
             // Loaded broadside view with the same wheelbase and gauge as the track.
             constexpr MineRail::CartPose loaded{{},0,96,{128,128},{{{-6,-3},{-6,3},{6,-3},{6,3}}}};
-            loaded.draw(renderer,carts.get(renderer,stage),{s*1.24f,box.x+94*widthScale,box.y+41*s});
-        } else portrait(focus,stage,{box.x+64*widthScale,box.y+47*s},s*1.26f);
+            loaded.draw(renderer,carts.get(renderer,stage),{s*1.24f,box.x+94*widthScale,centerY+14*s});
+        } else portrait(focus,stage,{box.x+69*widthScale,centerY},true);
     }
     const auto [hp,capacity]=levels.health(focus);
     const auto health=capacity?"   "+std::to_string(hp)+"/"+std::to_string(capacity)+i18n::tr(" LP"):"";

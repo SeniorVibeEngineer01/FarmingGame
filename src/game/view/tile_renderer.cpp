@@ -108,6 +108,8 @@ float TileRenderer::prepareGround(float zoom,float ox,float oy,int width,int hei
 }
 
 bool TileRenderer::renderCachedGround(float zoom, float ox, float oy, int width, int height, float* progress) {
+    // A village clock can advance while currents are stopped in economy mode.
+    waterLight.set(light.sky,std::floor(waterTime*10),quality!=GameSettings::Economy);
     const auto deadline=progress ? SDL_GetTicksNS()+6500000 : 0;
     int ready=0,total=0;
     bool generated=false;
@@ -152,7 +154,8 @@ bool TileRenderer::renderCachedGround(float zoom, float ox, float oy, int width,
             const bool edge = distance + span*0.75f + TileModel::maxElevation + 48 >= half;
             SDL_SetTextureBlendMode(patch.texture.get(), edge ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
         }
-        if (patch.tick == tick || (patch.tick >= 0 && patch.water.tileCount == 0)) return true;
+        if (patch.tick >= 0 && (patch.water.tileCount == 0 ||
+            (patch.tick == tick && patch.lightRevision == waterLight.revision()))) return true;
         if (!SDL_SetRenderTarget(renderer, patch.texture.get())) return false;
         if (patch.tick < 0) {
             SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
@@ -162,6 +165,7 @@ bool TileRenderer::renderCachedGround(float zoom, float ox, float oy, int width,
             refreshWater(patch, raster);
         }
         patch.tick = tick;
+        patch.lightRevision=waterLight.revision();
         return true;
     };
 
@@ -550,6 +554,7 @@ void TileRenderer::addWater(WaterMesh& mesh, int tx, int ty, bool river, float z
 void TileRenderer::drawWater(const WaterMesh& mesh, float zoom) {
     using WaterSurface::Style;
     if (!mesh.tileCount) return;
+    waterLight.apply(waterTextures,foamTexture);
     constexpr float patternWidth = WaterSurface::size * WaterSurface::worldPixelSize;
     const double tick = std::floor(waterTime * 10.0);
     const auto offset = [](double pixels) {

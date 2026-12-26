@@ -12,6 +12,7 @@ struct Daylight {
     // Ground displacement per unit of height, in projected world coordinates.
     SDL_FPoint cast{.134f,.38f};
     float strength=1, night=0, warmth=0;
+    float west=0; // Solar direction even at the horizon where shadows fade.
 };
 
 class DayCycle {
@@ -39,7 +40,7 @@ public:
         const float gold=smooth(-.32f,.12f,altitude)*(1-smooth(.12f,.78f,altitude));
         const float reach=1.38f-.80f*std::abs(altitude);
         const float east=(.134f*altitude-west*reach)*(sun-.65f*moon);
-        return {{east,.38f+.21f*(1-std::abs(altitude))},sun+.33f*moon,night,gold};
+        return {{east,.38f+.21f*(1-std::abs(altitude))},sun+.33f*moon,night,gold,west};
     }
 
     void write(std::ostream& out) const {

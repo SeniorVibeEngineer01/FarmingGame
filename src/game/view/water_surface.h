@@ -5,6 +5,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
+#include "game/model/day_cycle.h"
 #include "engine/view/water_sprites.h"
 
 namespace WaterSurface {
@@ -58,18 +60,26 @@ inline std::uint32_t sampleSeaBase(bool deep, int x, int y) {
     return (deep ? deepSurface : shallowSurface)[(y % size) * size + x % size];
 }
 
-inline SDL_Color bankFoam(int x, int depth) {
+inline constexpr std::array<SDL_Color,5> foamColors{{
+    {221,246,241,220},{124,211,221,188},{38,135,174,133},{101,195,210,128},{}
+}};
+
+inline int bankTone(int x, int depth) {
     const float u = x / static_cast<float>(size);
     const float crest = 1.8f + noise(u, 0.1f, 53, 4) * 3.0f;
     const float patches = noise(u + 0.15f, depth * 0.09f, 43, 5);
     const float breaks = noise(u + 0.41f, depth * 0.15f, 107, 7);
     if (std::abs(depth - crest) < 1.7f) {
-        if (patches > 0.59f && breaks > 0.40f) return {221, 246, 241, 220};
-        if (patches > 0.39f && breaks > 0.29f) return {124, 211, 221, 188};
+        if (patches > 0.59f && breaks > 0.40f) return 0;
+        if (patches > 0.39f && breaks > 0.29f) return 1;
     }
-    if (depth < crest + 1.0f && patches > 0.3f) return {38, 135, 174, 133};
-    if (depth < foamDepth - 1 && patches > 0.62f && breaks > 0.74f) return {101, 195, 210, 128};
-    return {};
+    if (depth < crest + 1.0f && patches > 0.3f) return 2;
+    if (depth < foamDepth - 1 && patches > 0.62f && breaks > 0.74f) return 3;
+    return 4;
+}
+
+inline SDL_Color bankFoam(int x, int depth) {
+    return foamColors[bankTone(x,depth)];
 }
 
 inline SDL_Texture* makeTexture(SDL_Renderer* renderer, const std::uint32_t* pixels, int height, SDL_BlendMode blend) {
@@ -89,5 +99,25 @@ inline SDL_Texture* makeFoamTexture(SDL_Renderer* renderer) {
             pixels[y * size + x] = rgba(bankFoam(x, y));
     return makeTexture(renderer, pixels.data(), foamDepth, SDL_BLENDMODE_BLEND);
 }
+
+// The isometric view has its own mutable textures. The world map and menu
+// keep the shared, immutable daytime patterns.
+class Lighting {
+public:
+    Lighting();
+    void set(const Daylight& sky, double tick, bool reflections);
+    void apply(const std::array<SDL_Texture*,3>& water, SDL_Texture* foam);
+    unsigned revision() const { return version; }
+
+private:
+    // Each MCP ramp holds seven tones per material, four foam colors and a glint.
+    using Ramp=std::array<SDL_Color,26>;
+    std::array<Ramp,4> ramps{};
+    struct Glint { int offset; Uint8 intensity; };
+    std::array<std::vector<Glint>,8> frames;
+    int night=0, twilight=0, frame=-1;
+    unsigned version=0;
+    bool available=false, pending=false;
+};
 
 } // namespace WaterSurface

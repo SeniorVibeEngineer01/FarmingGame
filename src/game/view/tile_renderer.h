@@ -85,6 +85,7 @@ private:
     GameSettings::Quality quality=GameSettings::High;
     MountainRange mountains;
     double waterTime = 0.0;
+    WaterSurface::Lighting waterLight;
     std::array<SDL_Texture*, 3> waterTextures{};
     SDL_Texture* foamTexture = nullptr;
     std::unordered_map<std::uint32_t, SDL_FPoint> riverVelocities;
@@ -128,6 +129,7 @@ private:
         std::vector<TreeStamp> canopy;
         std::vector<Point> slopes;
         double tick = -1;
+        unsigned lightRevision=0;
         Uint64 used = 0;
     };
     std::map<std::array<int,3>, GroundPatch> patches;

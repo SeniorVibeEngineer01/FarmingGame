@@ -119,6 +119,74 @@ static void checkPlayableWater(SDL_Renderer* renderer, SDL_Surface* surface) {
     }
 }
 
+static void checkWaterGlints(SDL_Renderer* renderer, SDL_Surface* surface) {
+    // Sample the material without the scrolling UVs. Any movement here comes
+    // from the eight MCP frames, not from the current or a camera pan.
+    using namespace WaterSurface;
+    Lighting lighting;
+    auto* texture=makeTexture(renderer,pattern(Style::Deep).data(),size,SDL_BLENDMODE_NONE);
+    check(texture!=nullptr,"Create a water sample texture");
+    const auto sample=[&](int tick) {
+        lighting.set(Daylight{},tick,true);
+        lighting.apply({texture,nullptr,nullptr},nullptr);
+        SDL_RenderClear(renderer);
+        SDL_FRect rect{0,0,float(size),float(size)};
+        SDL_RenderTexture(renderer,texture,nullptr,&rect);
+        SDL_RenderPresent(renderer);
+        return copyFrame(surface);
+    };
+    const auto first=sample(0);
+    check(sample(1)==first && sample(2)!=first,"Reflections animate once per two water ticks");
+    check(sample(16)==first,"The 1.6 second reflection loop closes");
+    SDL_DestroyTexture(texture);
+}
+
+static void checkWaterLighting(SDL_Renderer* renderer, SDL_Surface* surface) {
+    // Check the material before the final scene-wide color pass. A full-screen
+    // tint alone must not make these tests pass.
+    const auto coast=+[](int x,int) {
+        return x<125 ? Biome::DEEP_WATER : x<131 ? Biome::SHALLOW_WATER : Biome::SAND;
+    };
+    for (const auto tile : {Point{121,128}, Point{128,128}, Point{42,20}}) {
+        const bool river=tile.x==42;
+        TileModel world(Selection{},river ? nullptr : coast);
+        check(!river || world.isRiverTile(tile.x,tile.y),"The river lighting fixture is in the current");
+        TileRenderer view(renderer,world);
+        view.setQuality(GameSettings::Economy);
+        const auto center=TileModel::tileToWorld(tile.x,tile.y);
+        const auto draw=[&](double hour) {
+            DayCycle clock;
+            clock.advance((hour+12)*DayCycle::period/24);
+            view.light.sky=clock.light();
+            g_tilesRendered=0;
+            SDL_RenderClear(renderer);
+            view.render(1.f,surface->w/2-center.x,surface->h/2-center.y,surface->w,surface->h);
+            SDL_RenderPresent(renderer);
+            SDL_FColor mean{};
+            for (int y=-5;y<=5;++y) for (int x=-10;x<=10;++x) {
+                SDL_Color c;
+                check(SDL_ReadSurfacePixel(surface,surface->w/2+x,surface->h/2+y,&c.r,&c.g,&c.b,&c.a),
+                      "Read a water sample");
+                mean.r+=c.r; mean.g+=c.g; mean.b+=c.b;
+            }
+            return mean;
+        };
+        const auto noon=draw(12);
+        const auto daytime=copyFrame(surface);
+        view.update(1);
+        draw(12);
+        check(!g_tilesRendered && copyFrame(surface)==daytime,"Economy holds still at a fixed hour");
+        const auto night=draw(0);
+        check(g_tilesRendered && night.g<noon.g*.82f && night.b>night.g,
+              "The moon cools and darkens cached water even with waves disabled");
+        const auto dawn=draw(6.5), dusk=draw(17.5);
+        check(dawn.r>noon.r && dusk.r>dawn.r && dusk.b<dawn.b,
+              "Dawn and sunset have distinct reflections on deep water, shallows and rivers");
+        draw(12);
+        check(copyFrame(surface)==daytime,"A full light cycle restores the same surface and foam");
+    }
+}
+
 static void checkRiverTextureDirection(SDL_Renderer* renderer, SDL_Surface* surface) {
     TileModel world(Selection{});
     // Sample both sides of a bend, where the horizontal current changes direction.
@@ -547,6 +615,8 @@ int main() {
               "The decorative ocean cannot replace the selected world");
     }
     checkPlayableWater(renderer, surface);
+    checkWaterGlints(renderer, surface);
+    checkWaterLighting(renderer, surface);
     checkRiverTextureDirection(renderer, surface);
     for (float zoom : {0.1f, 0.25f, 0.4f, 1.0f}) checkCameraCache(renderer, surface, zoom);
     checkDryCameraCache(renderer, surface);

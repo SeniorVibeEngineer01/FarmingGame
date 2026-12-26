@@ -42,6 +42,7 @@ std::unique_ptr<TileScene> RegionLoad::update(SceneManager& scenes,double dt) {
         SDL_GetRenderOutputSize(renderer,&w,&h);
         if (w<=0 || h<=0) return {};
         if (village->overview) village->fitOverview(w,h);
+        village->tileRenderer.light.sky=village->dayCycle.light();
         auto& c=village->camera;
         const float fraction=village->finished()?1.f:village->tileRenderer.prepareGround(c.zoom,c.offsetX,c.offsetY,w,h);
         goal=std::max(goal,.47f+.25f*fraction);

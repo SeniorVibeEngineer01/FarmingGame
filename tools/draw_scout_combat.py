@@ -53,7 +53,7 @@ def frame(body, hand, tip, trail):
     d.line("L",(bx,by),(tx-dx,ty-dy))
     d.line("H",(tx-dx,ty-dy),(tx-dx,ty-dy))
     d.line("G",(hx-2*px,hy-2*py),(hx+2*px,hy+2*py))
-    d.line("X",(hx-dx,hy-dy),(hx,hy))
+    d.line("X",(hx-dx,hy-dy),(hx+dx,hy+dy))
     if trail:
         d.line("L",*trail)
         d.line("H",trail[1],trail[2])

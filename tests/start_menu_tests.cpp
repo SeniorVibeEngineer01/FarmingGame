@@ -3,6 +3,7 @@
 #include "game/i18n/language.h"
 #include "game/controller/tile_scene.h"
 #include "game/model/fourth_beat.h"
+#include "game/model/world_model.h"
 #include <sstream>
 #include "engine/input/camera_pan.h"
 #include <cstdio>
@@ -43,6 +44,13 @@ void key(Scene& menu,SDL_Scancode code) {
     SDL_Event e{};
     e.type=SDL_EVENT_KEY_DOWN;
     e.key.scancode=code;
+    menu.handleEvent(e);
+}
+
+void typeText(Scene& menu,const char* text) {
+    SDL_Event e{};
+    e.type=SDL_EVENT_TEXT_INPUT;
+    e.text.text=text;
     menu.handleEvent(e);
 }
 
@@ -331,8 +339,25 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
         i18n::select(sm.settings.language);
     }
     click(menu,480,230);
+    const auto empty=draw();
+    require(menu.handlesEscape() && empty!=economy,"Singleplayer opens the world picker");
+    const auto island=sample(460,189);
+    require(island.g>150 && island.g>island.r && island.g>island.b,
+            "The empty world picker displays the green island from the world icons");
+    click(menu,372,466,true);
+    typeText(menu,"Blue Hills");
+    key(menu,SDL_SCANCODE_TAB);
+    typeText(menu,"4294967296");
+    key(menu,SDL_SCANCODE_RETURN);
+    require(SoloWorld::list(dir).empty(),"Overflow must not create a world with the generated seed");
+    typeText(menu,"4294967295");
+    require(draw()!=empty,"The create screen shows the entered name and seed");
+    key(menu,SDL_SCANCODE_RETURN);
+    const auto created=SoloWorld::list(dir);
+    require(created.size()==1 && created.front().name=="Blue Hills" && created.front().seed==4294967295u,
+            "The named world and its seed persist before visiting any village");
     const auto single=draw();
-    require(menu.handlesEscape() && single!=economy,"Singleplayer opens the map");
+    const auto slot=dir/created.front().folder();
     const auto finishVisit=[&] {
         require(menu.loading(),"Entering a region from singleplayer starts the loading screen");
         const auto start=SDL_GetTicks();
@@ -351,25 +376,68 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     key(menu,SDL_SCANCODE_ESCAPE);
     key(menu,SDL_SCANCODE_ESCAPE);
     require(!menu.handlesEscape(),"Escape goes from roster to village to map to menu");
-    const auto villages=[&] {
+    const auto villages=[](const std::filesystem::path& folder) {
         std::set<std::filesystem::path> saves;
-        for (const auto& file:std::filesystem::directory_iterator(dir))
+        for (const auto& file:std::filesystem::directory_iterator(folder))
             if (file.path().extension()==".sav") saves.insert(file.path());
         return saves;
     };
-    const auto savedVillages=villages();
-    require(savedVillages.size()==1,"Leaving the region saves one village");
+    const auto savedVillages=villages(slot);
+    require(savedVillages.size()==1 && villages(dir).empty(),"Only the active world owns the new village");
+    const auto contents=[](const std::filesystem::path& file) {
+        std::ifstream in(file);
+        return std::string(std::istreambuf_iterator<char>(in),{});
+    };
+    const auto original=contents(*savedVillages.begin());
+    const auto pin=std::stoull(savedVillages.begin()->stem().string().substr(8));
+    const auto selected=WorldModel(created.front().seed).selectionAt(int(pin>>16&65535),int(pin&65535));
+    require(selected.regionId()==pin &&
+            original.starts_with("VILLAGE7 "+std::to_string(TileModel(selected).terrainSeed())+" "),
+            "The normal map and its isometric save both use the entered seed");
     click(menu,480,230);
+    draw();
+    click(menu,594,122,true);
+    char* copied=SDL_GetClipboardText();
+    require(copied && std::string(copied)=="4294967295","Copy the world seed without the caption");
+    SDL_free(copied);
+    click(menu,710,122);
+    typeText(menu,"New Name");
+    key(menu,SDL_SCANCODE_RETURN);
+    const auto renamed=SoloWorld::list(dir);
+    require(renamed.size()==1 && renamed.front().name=="New Name" && renamed.front().seed==created.front().seed &&
+            renamed.front().folder()==created.front().folder(),"Rename keeps seed and save path");
+    click(menu,366,122,true);
     draw();
     click(menu,910,490,true); // Zum Dorf
     finishVisit();
     key(menu,SDL_SCANCODE_ESCAPE);
     key(menu,SDL_SCANCODE_ESCAPE);
     key(menu,SDL_SCANCODE_ESCAPE);
-    require(!menu.handlesEscape() && villages()==savedVillages,"Reopening the saved village reuses the same region");
+    require(!menu.handlesEscape() && villages(slot)==savedVillages,"Reopening the saved village reuses the same region");
+    require(contents(*savedVillages.begin()).starts_with(original.substr(0,original.find('\n'))),
+            "Reopening a pin reconstructs the saved terrain seed");
+    click(menu,480,230);
+    click(menu,372,466);
+    typeText(menu,"Twin");
+    click(menu,646,248,true);
+    click(menu,480,382,true);
+    const auto twin=SoloWorld::list(dir);
+    require(twin.size()==2 && twin.front().seed==created.front().seed && twin.front().id!=created.front().id,
+            "Pasting a seed creates a separate world");
+    draw();
+    click(menu,410,270);
+    finishVisit();
+    key(menu,SDL_SCANCODE_ESCAPE);
+    key(menu,SDL_SCANCODE_ESCAPE);
+    key(menu,SDL_SCANCODE_ESCAPE);
+    const auto twinVillages=villages(dir/twin.front().folder());
+    require(twinVillages.size()==1 && twinVillages.begin()->filename()==savedVillages.begin()->filename() &&
+            contents(*twinVillages.begin()).starts_with(original.substr(0,original.find('\n'))),
+            "A copied seed reproduces the same village in its own folder");
+    const auto beforeStory=contents(*savedVillages.begin());
+    sm.worldSeed=17;
     click(menu,480,346);
     draw();
-    require(!std::filesystem::exists(dir/"story"),"Story opens the singleplayer map without a second profile");
     click(menu,910,490,true);
     finishVisit();
     key(menu,SDL_SCANCODE_ESCAPE);
@@ -379,8 +447,15 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     key(menu,SDL_SCANCODE_RETURN);
     key(menu,SDL_SCANCODE_ESCAPE);
     key(menu,SDL_SCANCODE_ESCAPE);
-    require(villages()==savedVillages,"Story and singleplayer share one village");
-    std::ifstream shared(*savedVillages.begin());
+    const auto storySaves=villages(dir);
+    require(storySaves.size()==1 && contents(*savedVillages.begin())==beforeStory,
+            "Fixed story does not modify a custom solo world");
+    const auto fixed=WorldModel(storySeed).selectionAt(MAP_WIDTH/2,MAP_HEIGHT/2);
+    require(*storySaves.begin()==sm.villagePath(fixed.regionId()) &&
+            contents(*storySaves.begin()).starts_with("VILLAGE7 "+std::to_string(fixed.regionId())+" "),
+            "Story uses the original seed even when another map was selected");
+    require(SoloWorld::list(dir).back().id==0,"Original shared saves stay accessible");
+    std::ifstream shared(*storySaves.begin());
     const std::string data(std::istreambuf_iterator<char>(shared),{});
     require(data.find("PULSE1 ")!=std::string::npos,"Story choices belong to the existing village save");
     key(menu,SDL_SCANCODE_ESCAPE);
@@ -395,6 +470,41 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
         key(menu,SDL_SCANCODE_ESCAPE);
     }
     require(worlds.size()==3 && !worlds.contains(single),"Test worlds use three distinct maps");
+}
+
+void checkWorldPages(Screen& screen,const std::filesystem::path& root) {
+    require(SoloWorld::parseSeed("0")==0 && !SoloWorld::parseSeed("-1") &&
+            !SoloWorld::parseSeed("123x") && !SoloWorld::parseSeed(""),"Only whole unsigned seeds are valid");
+    require(SoloWorld::display("M\xC3\xBChlental")=="MUEhlental","German names fit the pixel font");
+    const auto dir=root/"multi";
+    require(!SoloWorld::create(dir,"   ",0),"Reject a blank name");
+    require(!SoloWorld::create(dir,"Bad\nname",0),"Reject control characters");
+    for (unsigned i=0;i<6;++i) {
+        const auto world=SoloWorld::create(dir,"Aue "+std::to_string(i),i);
+        require(world && world->seed==i,"Create independent worlds including seed zero");
+    }
+    std::ofstream(dir/"worlds"/"4"/"world.txt")<<"WORLD1 -2\nInvalid\n";
+    require(SoloWorld::list(dir).size()==5,"An invalid world file leaves the other worlds accessible");
+    SceneManager sm;
+    sm.villageDirectory=dir;
+    StartMenu menu(screen.renderer,sm);
+    click(menu,480,230);
+    menu.render(60);
+    click(menu,618,376,true);
+    click(menu,594,122,true);
+    char* copied=SDL_GetClipboardText();
+    require(copied && std::string(copied)=="0","The last page includes the original seed zero");
+    SDL_free(copied);
+    click(menu,342,376);
+    click(menu,594,122);
+    copied=SDL_GetClipboardText();
+    require(copied && std::string(copied)=="5","Previous returns to the newest slot");
+    SDL_free(copied);
+    click(menu,372,466);
+    click(menu,538,248);
+    key(menu,SDL_SCANCODE_ESCAPE);
+    key(menu,SDL_SCANCODE_ESCAPE);
+    require(!menu.handlesEscape() && SoloWorld::list(dir).size()==5,"Cancelling a random world writes nothing");
 }
 
 void checkStory(Screen& screen,const std::filesystem::path& dir) {
@@ -774,6 +884,7 @@ int main() {
         checkPanorama();
         checkMenuVisitors();
         checkMenu(screen,dir);
+        checkWorldPages(screen,dir);
         checkStory(screen,dir);
         checkLan();
     }

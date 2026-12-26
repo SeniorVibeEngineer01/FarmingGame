@@ -31,12 +31,12 @@ static_assert(std::size(commands)==GameSettings::ShortcutCount);
 StartMenu::StartMenu(SDL_Renderer* r,SceneManager& sm)
     : renderer(r),owner(sm),art(FigureAnimations::load(r,"assets/menu.png"),SDL_DestroyTexture),
       logo(FigureAnimations::load(r,"assets/morgenhain.png"),SDL_DestroyTexture),
-      landscape(r) {
+      worldArt(FigureAnimations::load(r,"assets/world_icons.png"),SDL_DestroyTexture),landscape(r) {
     i18n::select(owner.settings.language);
 }
 
 StartMenu::~StartMenu() {
-    if (page==Direct) {
+    if (page==Direct || page==WorldForm) {
         if (auto* window=SDL_GetRenderWindow(renderer)) SDL_StopTextInput(window);
     }
 }
@@ -46,13 +46,14 @@ bool StartMenu::handlesEscape() const { return page!=Home || game!=nullptr; }
 void StartMenu::change(Page next) {
     if (auto* window=SDL_GetRenderWindow(renderer)) {
         if (next==Direct) SDL_StartTextInput(window);
-        else if (page==Direct) SDL_StopTextInput(window);
+        else if (page==Direct || page==WorldForm) SDL_StopTextInput(window);
     }
     page=next;
     slider.reset();
     status.clear();
     binding=-1;
     focus=0;
+    if (page==WorldForm) selectInput(0);
 }
 
 void StartMenu::leave() {
@@ -60,6 +61,7 @@ void StartMenu::leave() {
     game.reset();
     lan.reset();
     if (online) return change(Multiplayer);
+    if (page==WorldForm) return change(Worlds);
     if (page==Settings && !owner.villageDirectory.empty() && !owner.settings.save(owner.villageDirectory)) {
         change(Home);
         status=i18n::tr("EINSTELLUNGEN KONNTEN NICHT GESPEICHERT WERDEN");
@@ -68,13 +70,14 @@ void StartMenu::leave() {
     change(page==Direct ? Multiplayer : Home);
 }
 
-void StartMenu::start(const char* profile,unsigned seed,bool followStory) {
+void StartMenu::start(const std::filesystem::path& profile,unsigned seed,
+                      SceneManager::Chronicle mode,std::string title) {
     auto session=std::make_unique<SceneManager>();
     session->worldSeed=seed;
     session->menuEnabled=true;
     session->settings=owner.settings;
     session->villageDirectory=owner.villageDirectory;
-    if (*profile && !session->villageDirectory.empty()) {
+    if (!profile.empty() && !session->villageDirectory.empty()) {
         session->villageDirectory/=profile;
         std::error_code error;
         std::filesystem::create_directories(session->villageDirectory,error);
@@ -84,7 +87,8 @@ void StartMenu::start(const char* profile,unsigned seed,bool followStory) {
             return;
         }
     }
-    if (!*profile) session->chronicle=followStory ? SceneManager::Following : SceneManager::Hidden;
+    session->chronicle=mode;
+    session->worldName=std::move(title);
     session->setScene(makeWorldScene(renderer,*session));
     game=std::move(session);
 }
@@ -102,6 +106,31 @@ std::vector<StartMenu::Item> StartMenu::items() const {
         add(Multi,144,i18n::tr("MEHRSPIELER"),0,160,24);
         add(Story,173,i18n::tr("STORYMODUS"),0,160,24);
         add(Options,209,i18n::tr("EINSTELLUNGEN"),0,160,24);
+    } else if (page==Worlds) {
+        for (int i=firstWorld;i<std::min(int(worlds.size()),firstWorld+pageSize);++i) {
+            const float y=61+32.f*(i-firstWorld);
+            add(OpenWorld,y,worlds[i].name,-57,144,28);
+            entries.back().world=i;
+            add(CopySeed,y,std::to_string(worlds[i].seed),57,80,28);
+            entries.back().world=i;
+            if (worlds[i].id) {
+                add(EditWorld,y,"",115,28,28);
+                entries.back().world=i;
+            }
+        }
+        if (firstWorld) add(Previous,188,"<",-69,46,19);
+        if (firstWorld+pageSize<int(worlds.size())) add(Next,188,">",69,46,19);
+        add(NewWorld,233,i18n::tr("NEUE WELT"),-54,146,25);
+        add(Back,233,i18n::tr("ZURUECK"),77,100,25);
+    } else if (page==WorldForm) {
+        add(WorldName,73,SoloWorld::display(name),0,234,26);
+        if (editing<0) {
+            add(Seed,124,seedText,-54,126,26);
+            add(Roll,124,"",29,32,26);
+            add(Paste,124,i18n::tr("EINFUEGEN"),83,68,26);
+        }
+        add(Confirm,191,editing<0?i18n::tr("ERSTELLEN UND SPIELEN"):i18n::tr("SPEICHERN"),0,234,26);
+        add(Back,230,i18n::tr("ABBRECHEN"),0,116);
     } else if (page==Multiplayer) {
         add(Demo1,68,i18n::tr("MIRAS BLUETENTAL"),0,196);
         add(Demo2,92,i18n::tr("FINNS FELSENHAIN"),0,196);
@@ -140,8 +169,10 @@ void StartMenu::activate(Action action,int step) {
     auto& settings=owner.settings;
     status.clear();
     switch (action) {
-    case Solo: start("",owner.worldSeed); break;
-    case Story: start("",owner.worldSeed,true); break;
+    case Solo: case OpenWorld: case NewWorld: case EditWorld: case CopySeed:
+    case Next: case Previous: case WorldName: case Seed: case Roll: case Paste: case Confirm:
+        return worldAction(action);
+    case Story: start("",storySeed,SceneManager::Following); break;
     case Demo1: start("demo-mira",86231); break;
     case Demo2: start("demo-finn",45325); break;
     case Demo3: start("demo-noa",91912); break;
@@ -210,6 +241,42 @@ void StartMenu::handleEvent(SDL_Event& event) {
         else status=i18n::tr("NUR A BIS Z ODER 0 BIS 9   ESC BRICHT AB");
         return;
     }
+    if (page==Worlds && event.type==SDL_EVENT_MOUSE_WHEEL) {
+        if (event.wheel.y>0 && firstWorld) activate(Previous);
+        if (event.wheel.y<0 && firstWorld+pageSize<int(worlds.size())) activate(Next);
+        return;
+    }
+    if (page==WorldForm && (focus==0 || (focus==1 && editing<0))) {
+        if (event.type==SDL_EVENT_TEXT_INPUT) return input(event.text.text);
+        if (event.type==SDL_EVENT_KEY_DOWN) {
+            const bool ctrl=(event.key.mod & (SDL_KMOD_CTRL|SDL_KMOD_GUI))!=0;
+            auto& field=focus ? seedText : name;
+            if (ctrl && code==SDL_SCANCODE_A) { replaceInput=true; return; }
+            if (ctrl && code==SDL_SCANCODE_C && focus) return copySeed(seedText);
+            if (ctrl && code==SDL_SCANCODE_V) {
+                if (focus) return pasteSeed();
+                char* paste=SDL_GetClipboardText();
+                input(paste);
+                SDL_free(paste);
+                return;
+            }
+            if (event.key.scancode==SDL_SCANCODE_BACKSPACE || event.key.scancode==SDL_SCANCODE_DELETE) {
+                if (replaceInput) field.clear();
+                else if (!field.empty()) {
+                    if (static_cast<unsigned char>(field.back())>=128) field.pop_back();
+                    field.pop_back();
+                }
+                replaceInput=false;
+                status.clear();
+                return;
+            }
+            if (code==SDL_SCANCODE_SPACE) return;
+            if (code==SDL_SCANCODE_RETURN || code==SDL_SCANCODE_KP_ENTER) {
+                if (!focus && editing<0) return selectInput(1);
+                return activate(Confirm);
+            }
+        }
+    }
     if (page==Direct) {
         auto insert=[&](const char* s) {
             if (!s) return;
@@ -247,6 +314,12 @@ void StartMenu::handleEvent(SDL_Event& event) {
         }
     }
     if (key) {
+        if (page==WorldForm && (code==SDL_SCANCODE_DOWN || code==SDL_SCANCODE_TAB ||
+            code==SDL_SCANCODE_UP || code==SDL_SCANCODE_LEFT || code==SDL_SCANCODE_RIGHT)) {
+            const bool back=code==SDL_SCANCODE_UP || code==SDL_SCANCODE_LEFT ||
+                            (code==SDL_SCANCODE_TAB && (event.key.mod&SDL_KMOD_SHIFT));
+            return selectInput((focus+(back?-1:1)+count)%count);
+        }
         if (code==SDL_SCANCODE_DOWN || code==SDL_SCANCODE_TAB) focus=(focus+1)%count;
         if (code==SDL_SCANCODE_UP) focus=(focus+count-1)%count;
         const auto action=entries[focus].action;
@@ -286,7 +359,7 @@ void StartMenu::handleEvent(SDL_Event& event) {
         if (up) slider.reset();
         return;
     }
-    if (touch && !down && !up) return;
+    if ((touch || page==WorldForm) && !down && !up) return;
     for (int i=0;i<count;++i) {
         const auto& item=entries[i];
         if (!SDL_PointInRectFloat(&point,&item.bounds)) continue;
@@ -370,6 +443,11 @@ void StartMenu::render(double fps) {
     auto paint=[&](SDL_FRect source,SDL_FRect destination) {
         SDL_RenderTexture(renderer,art.get(),&source,&destination);
     };
+    const auto icon=[&](int index,float x,float y,float side) {
+        const SDL_FRect src{16.f*index,0,16,16},dst=layout.box(x,y,side,side);
+        SDL_RenderTexture(renderer,worldArt.get(),&src,&dst);
+    };
+    const auto entries=items();
     if (page==Home) {
         paint({39,73,83,33},layout.box(0,30,83,33));
         const auto title=layout.box(0,68,220,36);
@@ -378,7 +456,34 @@ void StartMenu::render(double fps) {
     } else {
         const SDL_FRect source{0,73,32,32},panel=layout.box(0,134,288,260);
         SDL_RenderTexture9Grid(renderer,art.get(),&source,4,4,4,5,layout.scale,&panel);
-        if (page==Settings) {
+        if (page==Worlds) {
+            label(i18n::tr("MEINE WELTEN"),0,24,2,gold);
+            if (worlds.empty()) {
+                icon(0,0,91,48);
+                label(i18n::tr("NOCH KEINE WELTEN"),0,134,1.5f,ivory);
+                label(i18n::tr("LEGE DEINE ERSTE WELT AN"),0,151,1,gold);
+            } else {
+                label(i18n::tr("SPIELEN"),-57,40,1,ivory);
+                label(i18n::tr("SEED KOPIEREN"),57,40,1,ivory);
+                if (int(worlds.size())>pageSize)
+                    label(std::to_string(firstWorld/pageSize+1)+" / "+
+                          std::to_string((worlds.size()+pageSize-1)/pageSize),0,188,1,ivory);
+                if (status.empty()) {
+                    if (const auto& entry=entries[focus]; entry.action==EditWorld)
+                        label(i18n::tr("UMBENENNEN"),0,208,1,gold);
+                    else if (entry.world>=0 && !worlds[entry.world].id)
+                        label(i18n::tr("URSPRUENGLICHE WELT MIT STORY"),0,208,1,gold);
+                }
+            }
+        } else if (page==WorldForm) {
+            label(editing<0 ? i18n::tr("NEUE WELT") : i18n::tr("UMBENENNEN"),0,25,2,gold);
+            label(i18n::tr("NAME DER WELT"),0,51,1,ivory);
+            if (editing<0) {
+                label("SEED",-54,102,1,ivory);
+                label(i18n::tr("ZUFALL"),29,102,1,ivory);
+                if (status.empty()) label(i18n::tr("GLEICHER SEED   GLEICHE KARTE"),0,155,1,gold);
+            } else label("SEED   "+seedText,0,120,1,ivory);
+        } else if (page==Settings) {
             label(i18n::tr("EINSTELLUNGEN"),0,23,2,gold);
             label(i18n::tr("GRAFIK"),-84,38,1,ivory);
             label(i18n::tr("SPRACHE"),0,38,1,ivory);
@@ -412,7 +517,6 @@ void StartMenu::render(double fps) {
             }
         }
     }
-    const auto entries=items();
     for (int i=0;i<static_cast<int>(entries.size());++i) {
         const auto& item=entries[i];
         const bool main=page==Home;
@@ -432,9 +536,30 @@ void StartMenu::render(double fps) {
         }
         const int row=focus==i?1:(item.action==Back || item.action==Options || item.action==Reset ? 2 : 0);
         const SDL_FRect button{0,float(row*24),160,24};
-        SDL_RenderTexture9Grid(renderer,art.get(),&button,12,12,6,6,layout.scale,&item.bounds);
+        const float edge=(item.action==EditWorld || item.action==Roll) ? 5.f : 12.f;
+        SDL_RenderTexture9Grid(renderer,art.get(),&button,edge,edge,6,6,layout.scale,&item.bounds);
+        if (item.action==OpenWorld || item.action==CopySeed) {
+            const bool copy=item.action==CopySeed;
+            icon(copy?1:0,x-(copy?23:51),y,14);
+            label(copy ? item.label : SoloWorld::display(item.label),x+8,y,copy?1.f:1.25f,
+                  focus==i?gold:ivory,copy?42.f:100.f);
+            continue;
+        }
+        if (item.action==Roll || item.action==EditWorld) {
+            icon(item.action==Roll?3:2,x,y,16);
+            continue;
+        }
+        if (item.action==Seed || item.action==WorldName) {
+            const bool cursor=focus==i && !replaceInput && std::fmod(clock,1.)<.6;
+            label(item.label+(cursor?"|":""),x,y,1.5f,focus==i?gold:ivory,item.bounds.w/layout.scale-20);
+            continue;
+        }
         if (main) paint({float(i*16),107,16,16},layout.box(-58,y,16,16));
         label(item.label,x+(main?7:0),y,main?1.5f:1.25f,focus==i?gold:ivory,item.bounds.w/layout.scale-(main?47:23));
     }
-    if (!status.empty()) label(status,0,page==Home?248:page==Settings?211:page==Multiplayer?206:183,1,gold,245);
+    if (!status.empty()) {
+        const float y=page==Home?248.f:page==Settings?211.f:page==Worlds?208.f:
+                      page==WorldForm?155.f:page==Multiplayer?206.f:183.f;
+        label(status,0,y,1,gold,245);
+    }
 }

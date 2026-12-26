@@ -53,8 +53,8 @@ public:
                 fill(renderer,{r.x,r.y+r.h-line,r.w,line},color);
                 int size=std::max(1,static_cast<int>(std::round(r.h/14)));
                 Text text(size,color,1,renderer);
-                while (size>1 && text.measureTextWidth(value)>r.w-4) text.setScale(--size);
-                text.drawText(r.x+(r.w-text.measureTextWidth(value))/2,r.y+(r.h-text.lineHeight())/2,value,false);
+                text.fitLabel(value,r.w-4,r.h-3,size);
+                text.drawText(r.x+(r.w-text.measureTextWidth(value))/2,r.y+(r.h-text.labelHeight(value))/2,value,false);
             };
             label(info,i18n::tr("INFO"),{250,238,208,255});
             label(upgrade,cost?i18n::tr("AUSBAU ")+std::to_string(cost):i18n::tr("MAX"),
@@ -152,10 +152,9 @@ public:
             fill(renderer,{r.x,r.y+r.h-2*ui.scale,r.w,2*ui.scale},edge);
         };
         const auto label=[&](SDL_FRect r,const std::string& value,SDL_Color color) {
-            text.setScale(font);
-            for (int size=font;size>1 && text.measureTextWidth(value)>r.w-4;--size) text.setScale(size-1);
+            text.fitLabel(value,r.w-4,r.h-2,font);
             text.setColor(color);
-            text.drawText(r.x+(r.w-text.measureTextWidth(value))/2,r.y+(r.h-text.lineHeight())/2,value,false);
+            text.drawText(r.x+(r.w-text.measureTextWidth(value))/2,r.y+(r.h-text.labelHeight(value))/2,value,false);
         };
         const auto wallet=ui.stock();
         const float s=ui.dockScale;

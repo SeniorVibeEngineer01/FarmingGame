@@ -120,19 +120,12 @@ Tutorial::Layout Tutorial::layout(int width, int height) const {
     const float w=std::min(width-2*gap,376*s);
     const float buttonH=std::max(32.f,16*s);
     Layout ui{};
-    const Text text(font,paper,1,renderer);
-    for (auto rest : {lessons[stop].first,lessons[stop].second}) {
-        while (text.measureTextWidth(rest)>w-14*s) {
-            auto cut=rest.rfind(' ');
-            while (cut!=std::string::npos && text.measureTextWidth(rest.substr(0,cut))>w-14*s)
-                cut=rest.rfind(' ',cut-1);
-            if (cut==std::string::npos) break;
-            ui.lines.push_back(rest.substr(0,cut));
-            rest.erase(0,cut+1);
-        }
-        ui.lines.push_back(rest);
+    const Text text(font,paper,1,renderer,Text::Reading);
+    for (const auto& sentence:{lessons[stop].first,lessons[stop].second}) {
+        const auto lines=text.wrap(sentence,w-14*s);
+        ui.lines.insert(ui.lines.end(),lines.begin(),lines.end());
     }
-    const float h=buttonH+(33+9.f*ui.lines.size())*s;
+    const float h=buttonH+(33+11.f*ui.lines.size())*s;
     const SDL_FRect card{std::floor((width-w)/2),height-h-gap,w,h};
     const float step=(w-3*gap)/3;
     ui.card=card;
@@ -504,34 +497,30 @@ void Tutorial::drawCard(const Layout& ui) {
     const float progress=stop==Ready ? 1.f : static_cast<float>((int(stop)+elapsed/duration)/std::size(lessons));
     fill(renderer,{card.x,card.y,card.w*progress,2*s},mint);
 
-    Text text(ui.font,gold,1,renderer);
+    Text text(ui.font,gold,1,renderer,Text::Reading);
     const auto label=[&](SDL_FRect box,const std::string& value,SDL_Color color,int size) {
-        text.setScale(size);
-        while (size>1 && text.measureTextWidth(value)>box.w-6) text.setScale(--size);
-        text.setColor(color);
+        Text caption(size,color,1,renderer);
+        caption.fitLabel(value,box.w-6,box.h-4,size);
         const auto p=center(box);
-        text.drawText(std::round(p.x-text.measureTextWidth(value)/2.f),
-                      std::round(p.y-text.lineHeight()/2.f),value,false);
+        caption.drawText(p.x-caption.measureTextWidth(value)/2.f,
+                         p.y-caption.labelHeight(value)/2.f,value,false);
     };
     const auto number=std::to_string(stop+1)+"/"+std::to_string(std::size(lessons));
     text.setColor(mint);
-    text.drawText(x,card.y+9*s,number,false);
+    text.drawText(x,card.y+8*s,number,false);
     const auto titleX=x+text.measureTextWidth(number)+7*s;
     const std::string title=stop==Wood && village.noticeTime>0 ? village.repairNotice : lesson.title;
-    text.setScale(ui.font+1);
-    for (int size=ui.font+1;size>1 && titleX+text.measureTextWidth(title)>=ui.buttons[Close].x-6;--size)
-        text.setScale(size-1);
-    text.setColor(gold);
-    text.drawText(titleX,card.y+11.5f*s-text.lineHeight()/2.f,title,false);
+    Text heading(ui.font+1,gold,1,renderer);
+    heading.fitLabel(title,ui.buttons[Close].x-titleX-6,15*s,ui.font+1);
+    heading.drawText(titleX,card.y+11.5f*s-heading.labelHeight(title)/2.f,title,false);
     fill(renderer,ui.buttons[Close],pressed==Close ? mint : SDL_Color{45,60,82,255});
     label(ui.buttons[Close],"X",pressed==Close ? ink : paper,ui.font+1);
 
     float y=card.y+21*s;
     text.setColor(paper);
-    text.setScale(ui.font);
     for (const auto& line : ui.lines) {
         text.drawText(x,y,line,false);
-        y+=9*s;
+        y+=11*s;
     }
     const char* labels[]{i18n::tr("ZURUECK"),stop==Ready ? i18n::tr("VON VORN") : paused ? i18n::tr("AUTO") : i18n::tr("PAUSE"),
                          stop==Ready ? i18n::tr("FERTIG") : stop==Map ? i18n::tr("ZUM GEBIET") : i18n::tr("WEITER")};

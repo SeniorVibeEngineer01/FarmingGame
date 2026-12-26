@@ -427,9 +427,10 @@ void StartMenu::render(double fps) {
         const auto center=layout.box(x,y,0,0);
         int px=std::max(1,int(std::round(size*layout.scale)));
         Text font(px,ink,1,renderer);
-        while (px>1 && font.measureTextWidth(value)>width*layout.scale) font.setScale(--px);
+        font.fitLabel(value,width*layout.scale,8*size*layout.scale,px);
+        px=font.getScale();
         const auto left=std::round(center.x-font.measureTextWidth(value)/2.f);
-        const auto top=std::round(center.y-font.lineHeight()/2.f);
+        const auto top=std::round(center.y-font.labelHeight(value)/2.f);
         const float depth=std::max(1.f,std::round(px*.55f));
         font.drawText(left,top+depth,value,false);
         if (px>=4) {

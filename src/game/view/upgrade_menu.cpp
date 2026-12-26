@@ -14,11 +14,10 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
     Text text(2,paper,1,renderer);
     const auto label=[&](SDL_FRect box,const std::string& value,SDL_Color color,bool left=false) {
         int size=std::max(2,static_cast<int>(2*s+0.25f));
-        text.setScale(size);
-        while (size>1 && (text.measureTextWidth(value)>box.w-3 || text.lineHeight()>box.h-1)) text.setScale(--size);
+        text.fitLabel(value,box.w-3,box.h-1,size);
         text.setColor(color);
         text.drawText(box.x+(left?0:(box.w-text.measureTextWidth(value))/2),
-                      box.y+(box.h-text.lineHeight())/2,value,false);
+                      box.y+(box.h-text.labelHeight(value))/2,value,false);
     };
     fill(bounds(),ink);
     const auto ore=economy.ore(0);

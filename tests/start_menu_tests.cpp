@@ -505,6 +505,47 @@ void checkWorldPages(Screen& screen,const std::filesystem::path& root) {
     require(!menu.handlesEscape() && SoloWorld::list(dir).size()==5,"Cancelling a random world writes nothing");
 }
 
+void checkReadingFont(Screen& screen) {
+    Text text(2,{255,255,255,255},1,screen.renderer,Text::Reading);
+    const auto sample=[&](const std::string& value) {
+        SDL_SetRenderDrawColor(screen.renderer,0,0,0,255);
+        SDL_RenderClear(screen.renderer);
+        text.drawText(0,0,value,false);
+        SDL_RenderPresent(screen.renderer);
+        unsigned hash=0;
+        for (int y=0;y<text.lineHeight();++y) for (int x=0;x<16;++x) {
+            Uint8 r,g,b,a;
+            require(SDL_ReadSurfacePixel(screen.image,x,y,&r,&g,&b,&a),"Read a glyph");
+            hash=hash*31+r;
+        }
+        return hash;
+    };
+    require(sample("a")!=sample("A") && sample("0")!=sample("O") &&
+            sample("I")!=sample("l") && sample("1")!=sample("I"),"Keep case, digits and letters distinct");
+    require(text.labelHeight("Milla")==14 && text.labelHeight("Sprung")==18,
+            "Leave room under the baseline for descenders");
+    for (const char* locale:{"de","en"}) {
+        i18n::select(locale);
+        const auto check=[&](const StoryLine& line) {
+            const std::string body=i18n::tr(line.words);
+            const auto rows=text.wrap(body,356);
+            require(rows.size()<=5,"A phone fits the translated dialogue at double size");
+            std::string joined;
+            for (const auto& row:rows) {
+                require(text.measureTextWidth(row)<=356,"No word crosses the edge of the dialogue");
+                if (!joined.empty()) joined+=' ';
+                joined+=row;
+            }
+            require(joined==body,"Wrapping preserves every word");
+        };
+        for (int step=0;step<FourthBeat::Count;++step)
+            check(FourthBeat{FourthBeat::Step(step)}.line());
+        for (const auto& line:FourthBeat::machines) check(line);
+        for (const auto& line:FourthBeat::fragments) check(line);
+    }
+    i18n::select("de");
+}
+
 void checkStory(Screen& screen,const std::filesystem::path& dir) {
     using T=FourthBeat;
     SceneManager sm;
@@ -762,7 +803,7 @@ void checkStory(Screen& screen,const std::filesystem::path& dir) {
         village->render(60);
         const auto unlit=other.sample();
         const bool phone=size.x==375;
-        click(*village,phone?217:940,phone?235:109);
+        click(*village,phone?217:940,phone?214:109);
         village->render(60);
         require(unlit!=other.sample(),"The first elbow responds inside the portrait and ultrawide stage");
         key(*village,SDL_SCANCODE_RIGHT);
@@ -960,6 +1001,7 @@ int main() {
         checkMenuVisitors();
         checkMenu(screen,dir);
         checkWorldPages(screen,dir);
+        checkReadingFont(screen);
         checkStory(screen,dir);
         checkLan();
     }

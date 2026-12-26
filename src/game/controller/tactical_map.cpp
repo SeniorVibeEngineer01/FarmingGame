@@ -112,20 +112,24 @@ void TileScene::renderOverview(int w,int h,double fps) {
     renderVillage(w,h);
     drawOverviewPins(w,h);
 
-    Text title(w>=520?2:1,gold,1,renderer);
-    title.drawText(18,16,i18n::tr("GEBIET ")+std::to_string(region.x/PIXEL_SIZE)+" / "+std::to_string(region.y/PIXEL_SIZE)+
-                   "    "+status(skeleton),true,ink,9);
-    title.setColor(paper);
-    title.setScale(w>=940?2:1);
-    title.drawText(18,43,i18n::tr("GRUEN  VERBUENDETE     ROT  FEINDE     GOLD  ANGREIFER"),true,ink,9);
-    title.drawText(18,h-29,i18n::tr("ORT ANKLICKEN ZUM ZOOMEN"),true,ink,9);
+    const auto row=[&](float y,const std::string& value,SDL_Color color,float width) {
+        Text title(2,color,1,renderer);
+        title.fitLabel(value,width,15,2);
+        title.drawText(18,y,value,true,ink,6);
+    };
+    row(16,i18n::tr("GEBIET ")+std::to_string(region.x/PIXEL_SIZE)+" / "+std::to_string(region.y/PIXEL_SIZE)+
+           "    "+status(skeleton),gold,std::min(w-36,std::max(510,w-150)));
+    row(43,i18n::tr("GRUEN  VERBUENDETE     ROT  FEINDE     GOLD  ANGREIFER"),paper,w-36);
+    row(h-29,i18n::tr("ORT ANKLICKEN ZUM ZOOMEN"),paper,w-140);
     mapUI.render(fps,std::max(550,w-115));
 }
 
 void TileScene::renderWarning(int w,int h) {
     if (!skeleton.raiders() && !skeleton.downTime() && (!skeleton.approaching() || skeleton.nextRaid()>25)) return;
-    Text text(w>=740?2:1,gold,1,renderer);
-    text.drawText(19,h-32,status(skeleton)+i18n::tr("   /   RATHAUS ")+std::to_string(skeleton.hall().health)+i18n::tr(" LP"),true,ink,9);
+    Text text(2,gold,1,renderer);
+    const auto warning=status(skeleton)+i18n::tr("   /   RATHAUS ")+std::to_string(skeleton.hall().health)+i18n::tr(" LP");
+    text.fitLabel(warning,w-38,16,2);
+    text.drawText(19,h-32,warning,true,ink,9);
 }
 
 void TileScene::restartRegion() {
@@ -285,9 +289,9 @@ void TileScene::renderEnding(int w,int h) {
 
     const auto label=[&](const char* line,float y,SDL_Color color,int font) {
         Text text(font,color,1,renderer);
-        while (text.getScale()>1 && text.measureTextWidth(line)>w-16) text.setScale(text.getScale()-1);
+        text.fitLabel(line,w-16,top-2,font);
         text.drawText(std::round((w-text.measureTextWidth(line))*.5f),
-                      std::round(y-text.lineHeight()*.5f),line,false);
+                      std::round(y-text.labelHeight(line)*.5f),line,false);
     };
     const int font=std::clamp(int(scale*1.8f),1,4);
     if (endingTime<storyDuration) {

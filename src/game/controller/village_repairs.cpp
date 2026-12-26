@@ -118,10 +118,10 @@ void TileScene::drawBuilderTools(int w,int h) {
     if (noticeTime<=0) return;
     const auto& message=repairNotice;
     Text text(2,{250,238,208,255},1,renderer);
-    if (text.measureTextWidth(message)>w-32) text.setScale(1);
+    text.fitLabel(message,w-32,22,2);
     const float width=static_cast<float>(text.measureTextWidth(message));
     const SDL_FRect box{(w-width)/2-10,std::max(56.f,h-124.f),width+20,26};
     SDL_SetRenderDrawColor(renderer,22,28,47,255);
     SDL_RenderFillRect(renderer,&box);
-    text.drawText(box.x+10,box.y+(box.h-text.lineHeight())/2,message,false);
+    text.drawText(box.x+10,box.y+(box.h-text.labelHeight(message))/2,message,false);
 }

@@ -3,13 +3,12 @@
 #include "story_memory.h"
 #include "game/controller/map_camera.h"
 #include "game/view/defeat_shot.h"
-#include <sstream>
 #include <limits>
 
 namespace {
 using Tale=FourthBeat;
 using C=StrategyCampaign;
-constexpr SDL_Color ivory{255,248,213,255}, gold{255,206,100,255}, mint{111,239,205,255};
+constexpr SDL_Color ivory{255,248,213,255}, gold{255,222,130,255}, mint{111,239,205,255};
 constexpr float stops[]{64,192,320,448,672};
 }
 
@@ -174,24 +173,32 @@ namespace {
 struct Layout {
     float s;
     SDL_FRect prompt, toggle, panel, scene, text, close;
-    float top;
+    float top,actionHeight;
+    int bodyScale;
     Layout(int w,int h) {
         const auto hud=VillagePanel::layout(w,h);
         top=hud.dock().h+10;
         toggle=hud.chronicle();
         s=std::clamp(std::min(w/720.f,h/480.f),1.f,1.8f);
-        const float pw=std::min(w-18.f,322*s);
-        prompt={(w-pw)/2,h-44-41*s,pw,41*s};
+        const float pw=std::min(w-18.f,380*s);
+        prompt={(w-pw)/2,h-44-47*s,pw,47*s};
         s=std::clamp(std::min(w/720.f,h/480.f),.76f,2.4f);
-        const float height=std::min(h*.52f,(w<520?204.f:166.f)*s);
+        // Reserve the same space across chapters, including long translations.
+        // On narrow screens give the speaker and the controls separate lines.
+        bodyScale=std::clamp(int(std::round(std::min(w/350.f,h/215.f))),2,7);
+        const float header=w<640?46.f:37*s;
+        actionHeight=std::max(44.f,45*s);
+        const float padding=header+actionHeight+13*s;
+        const int rows=w<360?6:w<440?5:w<540?4:3;
+        const float height=std::min(h*.58f,std::max(166*s,padding+(rows*11-2)*bodyScale));
         // Keep the whole cast in the shot in portrait and on ultrawide monitors.
         const float stage=std::min(h-height,w*.4f);
         const float wide=std::min(float(w),3*stage);
         scene={std::floor((w-wide)/2),std::floor((h-height-stage)/2),wide,stage};
         panel={0,scene.y+stage,float(w),height};
         close={w-51*s,panel.y+6*s,40*s,32*s};
-        const float inset=std::max(16*s,(w-740*s)/2);
-        text={inset,panel.y+37*s,w-inset*2,height-95*s};
+        const float inset=std::max(12*s,(w-760*s)/2);
+        text={inset,panel.y+header,w-inset*2,height-padding};
     }
     SDL_FRect socket(int i,int cols) const {
         const float side=std::floor(std::min({55*s,scene.h*.34f,scene.w/(cols+3)}));
@@ -202,7 +209,7 @@ struct Layout {
     }
     SDL_FRect action(int i,int count) const {
         const float width=std::min((panel.w-16*s)/count,count==1?524*s:310*s);
-        return {(panel.w-width*count)/2+i*width+2*s,panel.y+panel.h-54*s,width-4*s,45*s};
+        return {(panel.w-width*count)/2+i*width+2*s,panel.y+panel.h-actionHeight-9*s,width-4*s,actionHeight};
     }
     SDL_FRect marker(SDL_FPoint foot,float zoom,bool enemy) const {
         const SDL_FRect icon{foot.x-12*s,foot.y-(enemy?59:84)*zoom-29*s,24*s,24*s};
@@ -444,11 +451,32 @@ void TileScene::drawStory(int w,int h) {
         SDL_RenderTexture9Grid(renderer,storyFrame.get(),&src,12,12,6,6,s,&box);
     };
     const auto label=[&](const std::string& value,SDL_FRect box,SDL_Color color) {
-        int size=int(std::round(2*s));
-        Text font(size,color,1,renderer);
-        while (size>1 && (font.measureTextWidth(value)>box.w-4 || font.lineHeight()>box.h-2)) font.setScale(--size);
-        font.drawText(std::round(box.x+(box.w-font.measureTextWidth(value))/2),
-                      std::round(box.y+(box.h-font.lineHeight())/2),value,false);
+        const int size=std::max(2,int(std::round(2*s)));
+        Text font(size,color,1,renderer,Text::Reading);
+        const auto center=[&](const std::string& row,float y) {
+            font.drawText(box.x+(box.w-font.measureTextWidth(row))/2,y-font.labelHeight(row)/2.f,row,false);
+        };
+        const float mid=box.y+box.h/2;
+        if (box.h>=20*size && font.measureTextWidth(value)>box.w-12) {
+            // Prefer two roughly equal lines for short instructions.
+            auto rows=font.wrap(value,box.w-12);
+            if (rows.size()==2) {
+                const auto split=rows[0].rfind(' ');
+                if (split!=std::string::npos) {
+                    const auto tail=rows[0].substr(split+1)+" "+rows[1];
+                    if (font.measureTextWidth(tail)<font.measureTextWidth(rows[0]))
+                        rows={rows[0].substr(0,split),tail};
+                }
+            }
+            if (rows.size()==2 && font.measureTextWidth(rows[0])<=box.w-12 &&
+                font.measureTextWidth(rows[1])<=box.w-12) {
+                center(rows[0],mid-5*size);
+                center(rows[1],mid+5*size);
+                return;
+            }
+        }
+        font.fitLabel(value,box.w-8,box.h-2,size);
+        center(value,mid);
     };
     const auto signal=[&](SDL_FRect dst,int frame) {
         const SDL_FRect src{float(frame%3*96),float(frame/3*32),32,32};
@@ -481,7 +509,7 @@ void TileScene::drawStory(int w,int h) {
             !goal.ready && goal.enemy()?i18n::tr("ZIEL ANZEIGEN"):
             tale && tale->exploring()?i18n::format("WERK NULL   /   {0} VON 4",{std::to_string(tale->found())}):i18n::tr("DER VIERTE SCHLAG");
         label(hint,{box.x+side+8,box.y+3,box.w-side-16,box.h*.43f},gold);
-        label(text,{box.x+side+8,box.y+box.h*.46f,box.w-side-16,box.h*.46f},ivory);
+        label(text,{box.x+side+8,box.y+box.h*.44f,box.w-side-16,box.h*.44f},ivory);
         if (!goal.ready) {
             const auto marker=layout.marker(workerFoot(goal.foot),camera.zoom,goal.enemy());
             if (marker.w>0) signal(marker,int(storyClock*10)%8);
@@ -500,7 +528,7 @@ void TileScene::drawStory(int w,int h) {
     }
     SDL_RenderTexture9Grid(renderer,storyFrame.get(),&src,4,4,4,5,s,&layout.panel);
     const auto& control=memory->trial;
-    std::string heading=i18n::tr(line.voice);
+    std::string heading;
     if (control.task==StoryTrial::Tape) {
         heading+=control.error>0?i18n::tr("   /   NOCH EINMAL"):
             control.age-control.started<StoryTrial::playback?i18n::tr("   /   MERKE DIE FOLGE"):
@@ -510,29 +538,26 @@ void TileScene::drawStory(int w,int h) {
     if (control.task==StoryTrial::Brake) heading+=i18n::tr("   /   BEI VIER HERZEN LOSLASSEN");
     if (control.task==StoryTrial::Wire) heading+=i18n::tr("   /   PFEILE UND ENTER ODER TIPPEN");
     if (tale->step==Tale::Truce || tale->step==Tale::Brother) heading+=i18n::tr("   /   BUENDNIS GESCHLOSSEN");
-    label(storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):heading,
-          {layout.panel.x+8*s,layout.panel.y+6*s,layout.panel.w-61*s,30*s},mint);
+    const std::string speaker=storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):i18n::tr(line.voice);
+    const float titleWidth=layout.panel.w-61*s;
+    if (w<640 && !heading.empty()) {
+        label(speaker,{8*s,layout.panel.y+4,titleWidth,19},mint);
+        label(heading.substr(heading.find_last_of('/')+1),{8*s,layout.panel.y+23,titleWidth,19},gold);
+    } else label(speaker+heading,{8*s,layout.panel.y+6*s,titleWidth,30*s},mint);
     button(layout.close,false);
     label("X",layout.close,ivory);
-    int size=int(std::round(2*s));
-    Text font(size,ivory,1,renderer);
-    std::vector<std::string> lines;
-    while (true) {
-        lines.clear();
-        font.setScale(size);
-        std::istringstream input(i18n::tr(line.words));
-        for (std::string word;input>>word;) {
-            if (lines.empty() || font.measureTextWidth(lines.back()+" "+word)>layout.text.w)
-                lines.push_back(word);
-            else lines.back()+=" "+word;
-        }
-        if (size==1 || lines.size()*8*size<=layout.text.h) break;
-        --size;
+    Text font(layout.bodyScale,ivory,1,renderer,Text::Reading);
+    const std::string words=i18n::tr(line.words);
+    auto lines=font.wrap(words,layout.text.w);
+    const auto blockHeight=[&] { return (11*int(lines.size())-2)*font.getScale(); };
+    while (font.getScale()>1 && blockHeight()>layout.text.h+.01f) {
+        font.setScale(font.getScale()-1);
+        lines=font.wrap(words,layout.text.w);
     }
-    float y=layout.text.y+(layout.text.h-lines.size()*8*size)*.5f;
-    for (const auto& words:lines) {
-        font.drawText(std::round((w-font.measureTextWidth(words))/2),std::round(y),words,false);
-        y+=8*size;
+    float y=layout.text.y+(layout.text.h-blockHeight())*.5f;
+    for (const auto& row:lines) {
+        font.drawText((w-font.measureTextWidth(row))/2,y,row,false);
+        y+=11*font.getScale();
     }
     const auto& trial=memory->trial;
     const auto mode=trial.task;
@@ -575,7 +600,7 @@ void TileScene::drawStory(int w,int h) {
         const int light=trial.light();
         button(action,trial.cursor==0);
         // Keep the four sockets in view even on a narrow phone.
-        const float size=std::min((action.w-12*s)/7,action.h-7*s);
+        const float size=std::min((action.w-12*s)/8,action.h-7*s);
         for (int i=0;i<4;++i) {
             const bool lit=ready || light==i || (brake && i<light);
             signal({action.x+5*s+i*size,action.y+(action.h-size)/2,size,size},lit?3:0);

@@ -227,20 +227,18 @@ void WorldScene::renderMap(double fps) {
                                        {p.x+12,p.y-10},2,SDL_FLIP_NONE);
         }
     }
-    Text label(w>=550?2:1,{255,226,154,255},1,renderer);
+    const auto row=[&](float y,const std::string& value,SDL_Color color) {
+        Text label(2,color,1,renderer);
+        label.fitLabel(value,w-40,18,2);
+        label.drawText(20,y,value,true,{22,28,47,238},7);
+    };
     const auto title=sceneManager.worldName.empty() ? std::string(i18n::tr("WELTKARTE   /   ")) :
         sceneManager.worldName+"   /   ";
-    label.drawText(20,20,title+std::to_string(regions.size())+(regions.size()==1?i18n::tr(" GEBIET"):i18n::tr(" GEBIETE")),true,{22,28,47,238},10);
-    label.setColor({238,246,221,255});
-    label.drawText(20,50,regions.empty() ? i18n::tr("FELD WAEHLEN UND LAGE ANSEHEN") :
-        i18n::tr("HAUS BESUCHEN ODER NEUES FELD WAEHLEN"),true,{22,28,47,218},10);
-    if (sceneManager.chronicle==SceneManager::Following) {
-        label.setColor({119,228,190,255});
-        label.drawText(20,80,i18n::tr("DER VIERTE SCHLAG   /   BETRITT DEIN DORF"),true,{22,28,47,218},10);
-    }
-    if (alerts) {
-        label.setColor({255,204,101,255});
-        label.drawText(20,h-30,i18n::tr("PFEIL  ANGRIFF     !  RATHAUS GEFALLEN"),true,{22,28,47,238},10);
-    }
+    row(20,title+std::to_string(regions.size())+(regions.size()==1?i18n::tr(" GEBIET"):i18n::tr(" GEBIETE")),{255,226,154,255});
+    row(50,regions.empty() ? i18n::tr("FELD WAEHLEN UND LAGE ANSEHEN") :
+        i18n::tr("HAUS BESUCHEN ODER NEUES FELD WAEHLEN"),{238,246,221,255});
+    if (sceneManager.chronicle==SceneManager::Following)
+        row(80,i18n::tr("DER VIERTE SCHLAG   /   BETRITT DEIN DORF"),{119,228,190,255});
+    if (alerts) row(h-30,i18n::tr("PFEIL  ANGRIFF     !  RATHAUS GEFALLEN"),{255,204,101,255});
     ui.render(fps,std::max(550,w-115));
 }

@@ -9,10 +9,11 @@
 extern uint32_t g_glyphRectsDrawn;
 class Text {
 public:
+    enum Face { Compact, Reading };
 
     explicit Text(const int scale = 3, const SDL_Color color = {255, 255, 255, 255}, const int gap = 1,
-                  SDL_Renderer *renderer = nullptr)
-        : scale(std::max(1, scale)), color(color), gap(std::max(0, gap)), renderer(renderer) {
+                  SDL_Renderer *renderer = nullptr, Face face = Compact)
+        : scale(std::max(1, scale)), color(color), gap(std::max(0, gap)), renderer(renderer), face(face) {
     }
 
     void setScale(const int newScale) {
@@ -43,7 +44,44 @@ public:
     }
 
     [[nodiscard]] int lineHeight() const {
-        return 5 * scale;
+        return (face==Reading ? 9 : 5)*scale;
+    }
+
+    // Centre single-line labels on their ink. Keep space under the baseline
+    // for the tails of letters in names and punctuation in prices.
+    [[nodiscard]] int labelHeight(const std::string& value) const {
+        if (face==Reading && value.find_first_of("gjpqy,;")==std::string::npos) return 7*scale;
+        return lineHeight();
+    }
+
+    // Use whole font pixels. A compact label at 2x is still larger than
+    // shrinking a long 7-row caption to 1x on a narrow control.
+    void fitLabel(const std::string& value, float width, float height, int requested) {
+        face=Reading;
+        scale=std::max(1,requested);
+        const auto fits=[&] { return labelHeight(value)<=height && measureTextWidth(value)<=width; };
+        while (scale>1 && !fits()) --scale;
+        if (scale>1) return;
+        const bool legible=fits();
+        face=Compact;
+        scale=std::clamp(requested,1,2);
+        if (scale==2 && fits()) return;
+        scale=1;
+        if (legible) face=Reading;
+    }
+
+    [[nodiscard]] std::vector<std::string> wrap(const std::string& value, float width) const {
+        std::vector<std::string> lines;
+        for (auto start=value.find_first_not_of(' ');start!=std::string::npos;) {
+            const auto end=value.find(' ',start);
+            const auto word=value.substr(start,end-start);
+            if (lines.empty() || measureTextWidth(lines.back()+" "+word)>width)
+                lines.push_back(word);
+            else lines.back()+=" "+word;
+            if (end==std::string::npos) break;
+            start=value.find_first_not_of(' ',end);
+        }
+        return lines;
     }
 
     void drawText(const float x, const float y, const std::string &text,
@@ -76,12 +114,12 @@ public:
             glyphRects.reserve(1500);
         }
 
-        float penX = x, penY = y;
+        float penX = std::round(x), penY = std::round(y);
         bool firstInLine = true;
 
         for (const char ch: text) {
             if (ch == '\n') {
-                penX = x;
+                penX = std::round(x);
                 penY += static_cast<float>(lineHeight());
                 firstInLine = true;
                 continue;
@@ -92,7 +130,7 @@ public:
             }
 
             // Decode bitmap bits into renderable rectangles
-            for (int row = 0; row < 5; ++row) {
+            for (int row = 0; row < (face==Reading ? 9 : 5); ++row) {
                 for (int col = 0; col < glyph->width; ++col) {
                     if (glyph->rows[row] & (1u << (glyph->width - 1 - col))) {
                         glyphRects.push_back({
@@ -153,11 +191,14 @@ public:
     int getScale() const { return scale; }
 
 private:
-    // Rows are MSB-left, width is number of cols (1..3)
     struct Glyph {
-        uint8_t rows[5];
+        uint8_t rows[9];
         uint8_t width;
     };
+    static constexpr Glyph readingFont[]{
+#include "reading_font.inc"
+    };
+    static_assert(sizeof(readingFont)/sizeof(Glyph)==95);
 
     // Digits
     static constexpr Glyph GLYPH_0{{0b111, 0b101, 0b101, 0b101, 0b111}, 3};
@@ -238,7 +279,8 @@ private:
     static constexpr Glyph GLYPH_UNKNOWN{{0b111, 0b001, 0b010, 0b000, 0b010}, 3};
 
     // Map ASCII to glyphs
-    static const Glyph *getGlyph(char c) {
+    const Glyph *getGlyph(char c) const {
+        if (face==Reading) return &readingFont[(c>=' ' && c<='~' ? c : '?')-' '];
         // Map lowercase to uppercase
         if (c >= 'a' && c <= 'z') {
             c = static_cast<char>(c - 32);
@@ -328,4 +370,5 @@ private:
     SDL_Color color;
     int gap = 0;
     SDL_Renderer *renderer = nullptr;
+    Face face;
 };

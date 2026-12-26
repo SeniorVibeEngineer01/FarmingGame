@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
 #include "game/controller/start_menu.h"
+#include "game/i18n/language.h"
 #include "game/controller/tile_scene.h"
 #include "game/model/fourth_beat.h"
 #include <sstream>
@@ -232,7 +233,20 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     click(menu,352,466);
     require(sm.settings.shortcuts==GameSettings{}.shortcuts && sm.settings.camera==GameSettings{}.camera,
             "Standard restores both rows of keys");
+    click(menu,480,112,true);
+    require(sm.settings.language=="en" && std::string_view(i18n::tr("SPRACHE"))=="LANGUAGE",
+            "Touch changes language immediately");
+    require(i18n::format("{1} {0}",{"B","A"})=="A B" &&
+            i18n::format("{0}",{"{1}","B"})=="{1}","Fallback messages can reorder values without recursion");
+    const auto english=draw();
+    key(menu,SDL_SCANCODE_LEFT);
+    require(sm.settings.language=="de" && draw()!=english,"Same settings focus renders different labels");
+    key(menu,SDL_SCANCODE_RETURN);
+    require(sm.settings.language=="en","Enter selects the next language");
     checkSliders(menu,sm.settings);
+    require(sm.settings.language=="de" && std::string_view(i18n::tr("SPRACHE"))=="SPRACHE",
+            "Defaults restore German on screen");
+    click(menu,480,112);
     click(menu,352,112);
     click(menu,608,112);
     click(menu,312,210);
@@ -258,7 +272,7 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     click(menu,608,456);
     require(!menu.handlesEscape(),"Done returns home");
     GameSettings saved;
-    require(saved.load(dir) && saved.fps==120 && saved.quality==GameSettings::Economy &&
+    require(saved.load(dir) && saved.language=="en" && saved.fps==120 && saved.quality==GameSettings::Economy &&
         saved.volume==std::array{50,25,100} && saved.camera[0]==SDL_SCANCODE_I && saved.shortcuts==keys,
         "Restore graphics, volume and custom keys");
     const auto economy=draw(),quietWater=water();
@@ -283,6 +297,14 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     std::ofstream(dir/"settings.txt")<<"SETTINGS1 1 60 70 50 30 12 4 22 7";
     require(saved.load(dir) && saved.camera[0]==SDL_SCANCODE_I && saved.shortcuts==GameSettings{}.shortcuts,
             "Older settings retain custom camera keys and inherit the default commands");
+    require(saved.language=="de","Legacy settings default to German");
+    const std::string values=" 1 60 70 50 30 26 4 22 7 5 14 10 13 16";
+    std::ofstream(dir/"settings.txt")<<"SETTINGS2"<<values;
+    require(saved.load(dir) && saved.language=="de" && saved.volume[1]==50,"Migrate shortcut settings");
+    std::ofstream(dir/"settings.txt")<<"SETTINGS3"<<values<<" unknown";
+    require(saved.load(dir) && saved.language=="de" && saved.volume[0]==70,"Unknown locale preserves the mix");
+    std::ofstream(dir/"settings.txt")<<"SETTINGS3"<<values;
+    require(!saved.load(dir),"Reject truncated settings");
     require(sm.settings.save(dir),"Overwrite an old settings file");
     click(menu,480,230);
     const auto single=draw();

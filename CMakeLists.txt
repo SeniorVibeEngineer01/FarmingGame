@@ -135,6 +135,7 @@ add_library(FarmingGameScenes STATIC
         src/game/controller/lan_session.cpp
         src/game/controller/start_menu.cpp
         src/game/controller/village_story.cpp
+        src/game/i18n/language.cpp
         src/game/model/game_settings.cpp
         src/game/model/village_builders.cpp
         src/game/controller/tutorial.cpp

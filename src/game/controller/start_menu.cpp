@@ -1,4 +1,5 @@
 #include "start_menu.h"
+#include "game/i18n/language.h"
 #include "scene_factory.h"
 #include "engine/ui/text.h"
 #include "engine/view/figure_animations.h"
@@ -30,7 +31,9 @@ static_assert(std::size(commands)==GameSettings::ShortcutCount);
 StartMenu::StartMenu(SDL_Renderer* r,SceneManager& sm)
     : renderer(r),owner(sm),art(FigureAnimations::load(r,"assets/menu.png"),SDL_DestroyTexture),
       logo(FigureAnimations::load(r,"assets/morgenhain.png"),SDL_DestroyTexture),
-      landscape(r) {}
+      landscape(r) {
+    i18n::select(owner.settings.language);
+}
 
 StartMenu::~StartMenu() {
     if (page==Direct) {
@@ -59,7 +62,7 @@ void StartMenu::leave() {
     if (online) return change(Multiplayer);
     if (page==Settings && !owner.villageDirectory.empty() && !owner.settings.save(owner.villageDirectory)) {
         change(Home);
-        status="EINSTELLUNGEN KONNTEN NICHT GESPEICHERT WERDEN";
+        status=i18n::tr("EINSTELLUNGEN KONNTEN NICHT GESPEICHERT WERDEN");
         return;
     }
     change(page==Direct ? Multiplayer : Home);
@@ -77,7 +80,7 @@ void StartMenu::start(const char* profile,unsigned seed,bool followStory) {
         std::filesystem::create_directories(session->villageDirectory,error);
         if (error) {
             leave();
-            status="SPEICHERORT NICHT VERFUEGBAR";
+            status=i18n::tr("SPEICHERORT NICHT VERFUEGBAR");
             return;
         }
     }
@@ -95,28 +98,29 @@ std::vector<StartMenu::Item> StartMenu::items() const {
         entries.push_back({action,layout.box(x,y,width,height),value});
     };
     if (page==Home) {
-        add(Solo,115,"SINGLEPLAYER",0,160,24);
-        add(Multi,144,"MULTIPLAYER",0,160,24);
-        add(Story,173,"STORYMODE",0,160,24);
-        add(Options,209,"EINSTELLUNGEN",0,160,24);
+        add(Solo,115,i18n::tr("SINGLEPLAYER"),0,160,24);
+        add(Multi,144,i18n::tr("MULTIPLAYER"),0,160,24);
+        add(Story,173,i18n::tr("STORYMODE"),0,160,24);
+        add(Options,209,i18n::tr("EINSTELLUNGEN"),0,160,24);
     } else if (page==Multiplayer) {
-        add(Demo1,68,"MIRAS BLUETENTAL",0,196);
-        add(Demo2,92,"FINNS FELSENHAIN",0,196);
-        add(Demo3,116,"NOAS FLUSSAUE",0,196);
-        add(Host,162,"WELT OEFFNEN",0,196);
-        add(Join,186,"DIREKT BEITRETEN",0,196);
-        add(Back,231,"ZURUECK",0,116);
+        add(Demo1,68,i18n::tr("MIRAS BLUETENTAL"),0,196);
+        add(Demo2,92,i18n::tr("FINNS FELSENHAIN"),0,196);
+        add(Demo3,116,i18n::tr("NOAS FLUSSAUE"),0,196);
+        add(Host,162,i18n::tr("WELT OEFFNEN"),0,196);
+        add(Join,186,i18n::tr("DIREKT BEITRETEN"),0,196);
+        add(Back,231,i18n::tr("ZURUECK"),0,116);
     } else if (page==Direct) {
         add(Address,109,address.empty()?"IP:PORT":address,0,208,26);
-        add(Connect,148,"BEITRETEN");
-        add(Back,219,"ZURUECK",0,116);
+        add(Connect,148,i18n::tr("BEITRETEN"));
+        add(Back,219,i18n::tr("ZURUECK"),0,116);
     } else if (page==Lobby) {
-        if (lan->state()==LanSession::Request) add(Accept,158,"GAST ZULASSEN");
-        add(Back,218,"ABBRECHEN",0,116);
+        if (lan->state()==LanSession::Request) add(Accept,158,i18n::tr("GAST ZULASSEN"));
+        add(Back,218,i18n::tr("ABBRECHEN"),0,116);
     } else {
         const auto& s=owner.settings;
-        add(Graphics,56,qualityNames[s.quality],-64,118);
-        add(Rate,56,s.fps?std::to_string(s.fps)+" FPS":"OFFEN",64,118);
+        add(Graphics,56,i18n::tr(qualityNames[s.quality]),-84,78);
+        add(Language,56,i18n::nativeName(s.language),0,78);
+        add(Rate,56,s.fps?std::to_string(s.fps)+" FPS":i18n::tr("OFFEN"),84,78);
         for (int i=0;i<3;++i)
             add(Action(Master+i),103,std::to_string(s.volume[i])+" %",(i-1)*84.f,80,26);
         const auto keyLabel=[&](int i, SDL_Scancode key) {
@@ -126,8 +130,8 @@ std::vector<StartMenu::Item> StartMenu::items() const {
             add(Action(Up+i),151,keyLabel(i,s.camera[i]),(i-1.5f)*63,58,20);
         for (int i=0;i<GameSettings::ShortcutCount;++i)
             add(Action(Build+i),190,keyLabel(4+i,s.shortcuts[i]),(i-2.f)*50,46,20);
-        add(Reset,233,"STANDARD",-64,118);
-        add(Back,233,"FERTIG",64,118);
+        add(Reset,233,i18n::tr("STANDARD"),-64,118);
+        add(Back,233,i18n::tr("FERTIG"),64,118);
     }
     return entries;
 }
@@ -143,7 +147,11 @@ void StartMenu::activate(Action action,int step) {
     case Demo3: start("demo-noa",91912); break;
     case Multi: change(Multiplayer); break;
     case Options: change(Settings); break;
-    case Reset: settings={}; binding=-1; break;
+    case Reset: settings={}; i18n::select(settings.language); binding=-1; break;
+    case Language:
+        settings.language=i18n::cycle(settings.language,step);
+        i18n::select(settings.language);
+        break;
     case Back: leave(); break;
     case Join: change(Direct); break;
     case Address:
@@ -154,7 +162,7 @@ void StartMenu::activate(Action action,int step) {
         if (action==Host ? lan->host() : lan->join(address)) change(Lobby);
         else {
             lan.reset();
-            status=action==Host?"PORT 37241 BELEGT":"LAN ADRESSE PRUEFEN";
+            status=action==Host?i18n::tr("PORT 37241 BELEGT"):i18n::tr("LAN ADRESSE PRUEFEN");
         }
         break;
     case Accept:
@@ -199,7 +207,7 @@ void StartMenu::handleEvent(SDL_Event& event) {
     if (lan && lan->state()==LanSession::Playing) return lan->control(event,w,h,owner.settings);
     if (binding!=-1 && key) {
         if (owner.settings.bind(binding,code)) { status.clear(); binding=-1; }
-        else status="NUR A BIS Z ODER 0 BIS 9   ESC BRICHT AB";
+        else status=i18n::tr("NUR A BIS Z ODER 0 BIS 9   ESC BRICHT AB");
         return;
     }
     if (page==Direct) {
@@ -246,7 +254,7 @@ void StartMenu::handleEvent(SDL_Event& event) {
             activate(action==Address ? Connect : action);
         if (code==SDL_SCANCODE_RIGHT || code==SDL_SCANCODE_LEFT) {
             const int step=code==SDL_SCANCODE_LEFT?-1:1;
-            if (action==Graphics || action==Rate) activate(action,step);
+            if (action==Graphics || action==Language || action==Rate) activate(action,step);
             else focus=(focus+step+count)%count;
         }
         return;
@@ -295,7 +303,7 @@ void StartMenu::handleEvent(SDL_Event& event) {
             binding=-1;
             const auto action=item.action;
             if (event.type==SDL_EVENT_MOUSE_BUTTON_UP && event.button.button==SDL_BUTTON_RIGHT) {
-                if (action==Graphics || action==Rate) activate(action,-1);
+                if (action==Graphics || action==Language || action==Rate) activate(action,-1);
             } else activate(action);
         }
         return;
@@ -311,7 +319,7 @@ void StartMenu::update(double dt) {
         lan->poll(game.get(),w,h);
         if (lan->state()==LanSession::Failed) {
             leave();
-            status=before==LanSession::Playing?"VERBINDUNG BEENDET":"VERBINDUNG FEHLGESCHLAGEN";
+            status=before==LanSession::Playing?i18n::tr("VERBINDUNG BEENDET"):i18n::tr("VERBINDUNG FEHLGESCHLAGEN");
         } else if (lan->state()!=before) focus=0;
     }
     if (game) {
@@ -366,40 +374,41 @@ void StartMenu::render(double fps) {
         paint({39,73,83,33},layout.box(0,30,83,33));
         const auto title=layout.box(0,68,220,36);
         SDL_RenderTexture(renderer,logo.get(),nullptr,&title);
-        if (focus==Story) label("DEIN DORF   MIT GESCHICHTE",0,243,1,ivory);
+        if (focus==Story) label(i18n::tr("DEIN DORF   MIT GESCHICHTE"),0,243,1,ivory);
     } else {
         const SDL_FRect source{0,73,32,32},panel=layout.box(0,134,288,260);
         SDL_RenderTexture9Grid(renderer,art.get(),&source,4,4,4,5,layout.scale,&panel);
         if (page==Settings) {
-            label("EINSTELLUNGEN",0,23,2,gold);
-            label("GRAFIK",-64,38,1,ivory);
-            label("BILDRATE",64,38,1,ivory);
-            label("GESAMT",-84,87,1,ivory);
-            label("MUSIK",0,87,1,ivory);
-            label("EFFEKTE",84,87,1,ivory);
-            for (int i=0;i<4;++i) label(direction[i],(i-1.5f)*63,134,1,ivory);
+            label(i18n::tr("EINSTELLUNGEN"),0,23,2,gold);
+            label(i18n::tr("GRAFIK"),-84,38,1,ivory);
+            label(i18n::tr("SPRACHE"),0,38,1,ivory);
+            label(i18n::tr("BILDRATE"),84,38,1,ivory);
+            label(i18n::tr("GESAMT"),-84,87,1,ivory);
+            label(i18n::tr("MUSIK"),0,87,1,ivory);
+            label(i18n::tr("EFFEKTE"),84,87,1,ivory);
+            for (int i=0;i<4;++i) label(i18n::tr(direction[i]),(i-1.5f)*63,134,1,ivory);
             for (int i=0;i<GameSettings::ShortcutCount;++i)
-                label(commands[i],(i-2.f)*50,173,1,ivory,48);
+                label(i18n::tr(commands[i]),(i-2.f)*50,173,1,ivory,48);
             if (status.empty() && binding==-1) {
-                if (focus==0) label("SPARSAM   RUHIGES WASSER UND WENIGER DETAILS",0,211,1,gold,248);
-                if (focus==1) label("PFEILTASTEN WECHSELN DIE BILDRATE",0,211,1,gold,248);
+                if (focus==0) label(i18n::tr("SPARSAM   RUHIGES WASSER UND WENIGER DETAILS"),0,211,1,gold,248);
+                if (focus==2) label(i18n::tr("PFEILTASTEN WECHSELN DIE BILDRATE"),0,211,1,gold,248);
             }
         } else if (page==Multiplayer) {
-            label("MULTIPLAYER",0,24,2,gold);
-            label("TESTWELTEN   LOKAL",0,48,1,ivory);
-            label("LAN   GETEILTES DORF",0,143,1,ivory);
+            label(i18n::tr("MULTIPLAYER"),0,24,2,gold);
+            label(i18n::tr("TESTWELTEN   LOKAL"),0,48,1,ivory);
+            label(i18n::tr("LAN   GETEILTES DORF"),0,143,1,ivory);
         } else {
-            label(page==Direct?"DIREKT BEITRETEN":"LAN SPIEL",0,35,2,gold,245);
-            label("GEMEINSAME KAMERA UND TRUPPEN",0,56,1,ivory);
+            label(page==Direct?i18n::tr("DIREKT BEITRETEN"):i18n::tr("LAN SPIEL"),0,35,2,gold,245);
+            label(i18n::tr("GEMEINSAME KAMERA UND TRUPPEN"),0,56,1,ivory);
             if (page==Direct) {
-                label("IP DES GASTGEBERS",0,83,1,ivory);
-                label("STANDARDPORT 37241",0,126,1,gold);
+                label(i18n::tr("IP DES GASTGEBERS"),0,83,1,ivory);
+                label(i18n::tr("STANDARDPORT 37241"),0,126,1,gold);
             } else {
                 const auto state=lan->state();
-                label(state==LanSession::Request?"ANFRAGE VON":state==LanSession::Listening?"DEINE LAN ADRESSE":"VERBINDE MIT",0,85,1,ivory);
+                label(state==LanSession::Request?i18n::tr("ANFRAGE VON"):state==LanSession::Listening?i18n::tr("DEINE LAN ADRESSE"):i18n::tr("VERBINDE MIT"),0,85,1,ivory);
                 label(lan->address(),0,108,2,gold,240);
-                label(state==LanSession::Request?"NUR VERTRAUTE SPIELER ZULASSEN":"WARTE AUF MITSPIELER",0,134,1,ivory);
-                label("DER GASTGEBER SPEICHERT",0,187,1,ivory);
+                label(state==LanSession::Request?i18n::tr("NUR VERTRAUTE SPIELER ZULASSEN"):i18n::tr("WARTE AUF MITSPIELER"),0,134,1,ivory);
+                label(i18n::tr("DER GASTGEBER SPEICHERT"),0,187,1,ivory);
             }
         }
     }

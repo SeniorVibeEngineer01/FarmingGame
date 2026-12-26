@@ -3,11 +3,13 @@
 #include <SDL3/SDL.h>
 #include <array>
 #include <filesystem>
+#include <string>
 
 struct GameSettings {
     enum Quality { Economy, Balanced, High };
     // This order also identifies the five village commands on the LAN.
     enum Shortcut { Build, Barracks, Village, Trade, Map, ShortcutCount };
+    std::string language="de";
     Quality quality=High;
     int fps=60;
     std::array<int,3> volume{80,60,80}; // Master, music, effects

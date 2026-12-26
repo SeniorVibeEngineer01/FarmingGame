@@ -1,4 +1,5 @@
 #include "game_settings.h"
+#include "game/i18n/language.h"
 #include <algorithm>
 #include <fstream>
 
@@ -23,7 +24,8 @@ bool GameSettings::load(const std::filesystem::path& directory) {
     std::string version;
     GameSettings loaded;
     int qualityIndex;
-    if (!(in>>version>>qualityIndex>>loaded.fps) || (version!="SETTINGS1" && version!="SETTINGS2") ||
+    if (!(in>>version>>qualityIndex>>loaded.fps) ||
+        (version!="SETTINGS1" && version!="SETTINGS2" && version!="SETTINGS3") ||
         qualityIndex<Economy || qualityIndex>High ||
         (loaded.fps!=30 && loaded.fps!=60 && loaded.fps!=120 && loaded.fps!=0)) return false;
     loaded.quality=static_cast<Quality>(qualityIndex);
@@ -39,7 +41,12 @@ bool GameSettings::load(const std::filesystem::path& directory) {
         return true;
     };
     for (auto& key:loaded.camera) if (!readKey(key,true)) return false;
-    for (auto& key:loaded.shortcuts) if (!readKey(key,version=="SETTINGS2")) return false;
+    for (auto& key:loaded.shortcuts) if (!readKey(key,version!="SETTINGS1")) return false;
+    if (version=="SETTINGS3") {
+        std::string code;
+        if (!(in>>code)) return false;
+        loaded.language=i18n::supported(code);
+    }
     if (!(in>>std::ws).eof()) return false;
     *this=loaded;
     return true;
@@ -49,11 +56,11 @@ bool GameSettings::save(const std::filesystem::path& directory) const {
     if (directory.empty()) return false;
     const auto temp=directory/"settings.tmp";
     std::ofstream out(temp);
-    out<<"SETTINGS2 "<<quality<<' '<<fps;
+    out<<"SETTINGS3 "<<quality<<' '<<fps;
     for (auto level:volume) out<<' '<<level;
     for (auto code:camera) out<<' '<<int(code);
     for (auto code:shortcuts) out<<' '<<int(code);
-    out<<'\n';
+    out<<' '<<i18n::supported(language)<<'\n';
     out.close();
     if (!out) return false;
     std::error_code error;

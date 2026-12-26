@@ -62,6 +62,58 @@ void click(Scene& menu,float x,float y,bool touch=false) {
     menu.handleEvent(e);
 }
 
+void checkSliders(StartMenu& menu,GameSettings& settings) {
+    auto mouse=[&](Uint32 type,float x,float y) {
+        SDL_Event e{};
+        e.type=type;
+        if (type==SDL_EVENT_MOUSE_MOTION) {
+            e.motion.x=x;
+            e.motion.y=y;
+            e.motion.state=SDL_BUTTON_LMASK;
+        } else {
+            e.button.x=x;
+            e.button.y=y;
+            e.button.button=SDL_BUTTON_LEFT;
+        }
+        menu.handleEvent(e);
+    };
+    mouse(SDL_EVENT_MOUSE_BUTTON_DOWN,278,206);
+    require(settings.volume[0]==25,"Pressing the master track sets its absolute value");
+    mouse(SDL_EVENT_MOUSE_MOTION,312,206);
+    require(settings.volume[0]==50,"Dragging updates the mix before release");
+    mouse(SDL_EVENT_MOUSE_MOTION,5,205);
+    require(settings.volume[0]==0,"Dragging below the range mutes the master");
+    mouse(SDL_EVENT_MOUSE_BUTTON_UP,608,466);
+    require(menu.handlesEscape() && settings.volume==std::array{100,60,80},
+            "Dragging across another channel to Done only changes the original slider");
+    key(menu,SDL_SCANCODE_RIGHT);
+    require(settings.volume[0]==100,"Increasing full volume does not wrap to mute");
+    key(menu,SDL_SCANCODE_HOME);
+    key(menu,SDL_SCANCODE_LEFT);
+    require(settings.volume[0]==0,"Keyboard adjustments stop at mute");
+    key(menu,SDL_SCANCODE_END);
+    key(menu,SDL_SCANCODE_LEFT);
+    require(settings.volume[0]==99,"Keyboard adjusts by one percent");
+
+    auto touch=[&](Uint32 type,SDL_FingerID finger,float x) {
+        SDL_Event e{};
+        e.type=type;
+        e.tfinger.fingerID=finger;
+        e.tfinger.x=x/960;
+        e.tfinger.y=206.f/540;
+        menu.handleEvent(e);
+    };
+    touch(SDL_EVENT_FINGER_DOWN,1,480);
+    touch(SDL_EVENT_FINGER_MOTION,1,514);
+    touch(SDL_EVENT_FINGER_UP,2,648);
+    require(settings.volume==std::array{99,75,80},"Only the initiating finger controls music");
+    touch(SDL_EVENT_FINGER_CANCELED,1,0);
+    touch(SDL_EVENT_FINGER_MOTION,1,412);
+    require(settings.volume[1]==75,"Cancelling a touch releases its grip");
+    click(menu,352,466);
+    require(settings.volume==GameSettings{}.volume,"Reset restores the three volume sliders");
+}
+
 void checkMenuVisitors() {
     Screen screen(960,540);
     Sunrise landscape(screen.renderer,123);
@@ -180,11 +232,19 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     click(menu,352,466);
     require(sm.settings.shortcuts==GameSettings{}.shortcuts && sm.settings.camera==GameSettings{}.camera,
             "Standard restores both rows of keys");
+    checkSliders(menu,sm.settings);
     click(menu,352,112);
     click(menu,608,112);
     click(menu,312,210);
-    click(menu,480,210);
-    click(menu,648,210);
+    click(menu,446,210,true);
+    click(menu,716,210);
+    draw();
+    require(sample(262,206).g>140 && sample(350,206).g<100 && sample(640,206).g>140,
+            "The volume tracks show filled and empty sections at the chosen values");
+    key(menu,SDL_SCANCODE_HOME);
+    draw();
+    require(sample(640,206).g<100,"The effects track empties at zero");
+    key(menu,SDL_SCANCODE_END);
     click(menu,291,302);
     key(menu,SDL_SCANCODE_I);
     constexpr std::array keys{SDL_SCANCODE_Y,SDL_SCANCODE_H,SDL_SCANCODE_T,SDL_SCANCODE_U,SDL_SCANCODE_1};
@@ -199,7 +259,7 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     require(!menu.handlesEscape(),"Done returns home");
     GameSettings saved;
     require(saved.load(dir) && saved.fps==120 && saved.quality==GameSettings::Economy &&
-        saved.volume==std::array{90,70,90} && saved.camera[0]==SDL_SCANCODE_I && saved.shortcuts==keys,
+        saved.volume==std::array{50,25,100} && saved.camera[0]==SDL_SCANCODE_I && saved.shortcuts==keys,
         "Restore graphics, volume and custom keys");
     const auto economy=draw(),quietWater=water();
     menu.update(.8);

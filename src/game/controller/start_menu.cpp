@@ -14,6 +14,13 @@ struct Layout {
                 std::round(width*scale),std::round(height*scale)};
     }
 };
+// Six pixels of travel margin leave room for the grip at both ends.
+SDL_FRect sliderTrack(SDL_FRect bounds) {
+    const float scale=bounds.w/80;
+    const float inset=std::round(6*scale),height=std::round(7*scale);
+    return {bounds.x+inset,std::round(bounds.y+(bounds.h-height)/2),bounds.w-2*inset,height};
+}
+
 constexpr const char* qualityNames[]={"SPARSAM","BALANCIERT","HOCH"};
 constexpr const char* direction[]={"OBEN","LINKS","UNTEN","RECHTS"};
 constexpr const char* commands[]={"BAUEN","KASERNE","DORF","HANDEL","KARTE"};
@@ -39,6 +46,7 @@ void StartMenu::change(Page next) {
         else if (page==Direct) SDL_StopTextInput(window);
     }
     page=next;
+    slider.reset();
     status.clear();
     binding=-1;
     focus=0;
@@ -109,10 +117,8 @@ std::vector<StartMenu::Item> StartMenu::items() const {
         const auto& s=owner.settings;
         add(Graphics,56,qualityNames[s.quality],-64,118);
         add(Rate,56,s.fps?std::to_string(s.fps)+" FPS":"OFFEN",64,118);
-        const auto level=[&](int i) { return std::to_string(s.volume[i])+" %"; };
-        add(Master,105,level(0),-84,78);
-        add(Music,105,level(1),0,78);
-        add(Effects,105,level(2),84,78);
+        for (int i=0;i<3;++i)
+            add(Action(Master+i),103,std::to_string(s.volume[i])+" %",(i-1)*84.f,80,26);
         const auto keyLabel=[&](int i, SDL_Scancode key) {
             return binding==i ? "..." : GameSettings::keyName(key);
         };
@@ -164,8 +170,7 @@ void StartMenu::activate(Action action,int step) {
     }
     case Master: case Music: case Effects: {
         int& level=settings.volume[action-Master];
-        // Never jump from mute to full volume on a decrement.
-        level=step<0 ? std::max(0,level-10) : (level>=100 ? 0 : std::min(100,level+10));
+        level=std::clamp(level+step,0,100);
         break;
     }
     default: binding=action-Up; break;
@@ -216,6 +221,23 @@ void StartMenu::handleEvent(SDL_Event& event) {
     }
     const auto entries=items();
     const int count=static_cast<int>(entries.size());
+    if (slider) {
+        if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST ||
+            (event.type==SDL_EVENT_FINGER_CANCELED && slider->touch && event.tfinger.fingerID==slider->finger))
+            slider.reset();
+        if (event.type==SDL_EVENT_KEY_DOWN) return;
+    }
+    if (event.type==SDL_EVENT_KEY_DOWN && entries[focus].isSlider()) {
+        const auto focused=entries[focus].action;
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_LEFT: return activate(focused,-1);
+        case SDL_SCANCODE_RIGHT: return activate(focused,1);
+        case SDL_SCANCODE_HOME: return activate(focused,-100);
+        case SDL_SCANCODE_END: return activate(focused,100);
+        case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE: return;
+        default: break;
+        }
+    }
     if (key) {
         if (code==SDL_SCANCODE_DOWN || code==SDL_SCANCODE_TAB) focus=(focus+1)%count;
         if (code==SDL_SCANCODE_UP) focus=(focus+count-1)%count;
@@ -224,27 +246,56 @@ void StartMenu::handleEvent(SDL_Event& event) {
             activate(action==Address ? Connect : action);
         if (code==SDL_SCANCODE_RIGHT || code==SDL_SCANCODE_LEFT) {
             const int step=code==SDL_SCANCODE_LEFT?-1:1;
-            if (action>=Graphics && action<=Effects) activate(action,step);
+            if (action==Graphics || action==Rate) activate(action,step);
             else focus=(focus+step+count)%count;
         }
         return;
     }
+    const bool touch=event.type==SDL_EVENT_FINGER_DOWN || event.type==SDL_EVENT_FINGER_MOTION ||
+                     event.type==SDL_EVENT_FINGER_UP;
+    const bool down=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_FINGER_DOWN;
+    const bool up=event.type==SDL_EVENT_MOUSE_BUTTON_UP || event.type==SDL_EVENT_FINGER_UP;
     SDL_FPoint point;
-    if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.which!=SDL_TOUCH_MOUSEID)
+    if (touch) point={event.tfinger.x*w,event.tfinger.y*h};
+    else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.which!=SDL_TOUCH_MOUSEID)
         point={event.motion.x,event.motion.y};
-    else if (event.type==SDL_EVENT_MOUSE_BUTTON_UP && event.button.which!=SDL_TOUCH_MOUSEID &&
+    else if ((up || down) && event.button.which!=SDL_TOUCH_MOUSEID &&
              (event.button.button==SDL_BUTTON_LEFT || event.button.button==SDL_BUTTON_RIGHT))
         point={event.button.x,event.button.y};
-    else if (event.type==SDL_EVENT_FINGER_UP) point={event.tfinger.x*w,event.tfinger.y*h};
     else return;
+
+    // Keep the initiating pointer on its channel, even outside the track.
+    // Releasing over another control must not activate it.
+    const auto adjust=[&](const Item& item) {
+        const auto track=sliderTrack(item.bounds);
+        const float fraction=std::clamp((point.x-track.x)/track.w,0.f,1.f);
+        owner.settings.volume[item.action-Master]=int(std::round(100*fraction));
+    };
+    if (slider) {
+        if (touch!=slider->touch || (touch && event.tfinger.fingerID!=slider->finger) ||
+            (!touch && (down || up) && event.button.button!=SDL_BUTTON_LEFT)) return;
+        adjust(entries[slider->index]);
+        if (up) slider.reset();
+        return;
+    }
+    if (touch && !down && !up) return;
     for (int i=0;i<count;++i) {
-        if (!SDL_PointInRectFloat(&point,&entries[i].bounds)) continue;
-        focus=i;
-        if (event.type!=SDL_EVENT_MOUSE_MOTION) {
+        const auto& item=entries[i];
+        if (!SDL_PointInRectFloat(&point,&item.bounds)) continue;
+        if (down) {
+            if (!item.isSlider() || (!touch && event.button.button!=SDL_BUTTON_LEFT)) return;
+            slider=Drag{i,touch,touch ? event.tfinger.fingerID : 0};
+            focus=i;
             binding=-1;
-            const auto action=entries[i].action;
+            status.clear();
+            return adjust(item);
+        }
+        focus=i;
+        if (up && !item.isSlider()) {
+            binding=-1;
+            const auto action=item.action;
             if (event.type==SDL_EVENT_MOUSE_BUTTON_UP && event.button.button==SDL_BUTTON_RIGHT) {
-                if (action>=Graphics && action<=Effects) activate(action,-1);
+                if (action==Graphics || action==Rate) activate(action,-1);
             } else activate(action);
         }
         return;
@@ -329,15 +380,9 @@ void StartMenu::render(double fps) {
             for (int i=0;i<4;++i) label(direction[i],(i-1.5f)*63,134,1,ivory);
             for (int i=0;i<GameSettings::ShortcutCount;++i)
                 label(commands[i],(i-2.f)*50,173,1,ivory,48);
-            if (status.empty()) {
-                std::string hint="TASTE WAEHLEN   BELEGTE TASTEN TAUSCHEN";
-                if (binding!=-1) hint="A-Z  0-9   BELEGTE TASTEN TAUSCHEN   ESC ABBRUCH";
-                else if (focus==0) hint="SPARSAM   RUHIGES WASSER UND WENIGER DETAILS";
-                else if (focus==1) hint="PFEILTASTEN WECHSELN DIE BILDRATE";
-                else if (focus==2 || focus==3) hint="LINKS +   RECHTS -   0 % STUMM";
-                else if (focus==4) hint="LINKS +   RECHTS -   EFFEKTE FOLGEN SPAETER";
-                else if (focus>=5 && focus<=8) hint="KAMERATASTE AUSWAEHLEN UND NEU BELEGEN";
-                label(hint,0,211,1,gold,248);
+            if (status.empty() && binding==-1) {
+                if (focus==0) label("SPARSAM   RUHIGES WASSER UND WENIGER DETAILS",0,211,1,gold,248);
+                if (focus==1) label("PFEILTASTEN WECHSELN DIE BILDRATE",0,211,1,gold,248);
             }
         } else if (page==Multiplayer) {
             label("MULTIPLAYER",0,24,2,gold);
@@ -364,6 +409,18 @@ void StartMenu::render(double fps) {
         const bool main=page==Home;
         const float x=(item.bounds.x+item.bounds.w*.5f-layout.x)/layout.scale;
         const float y=(item.bounds.y+item.bounds.h*.5f-layout.y)/layout.scale+134;
+        if (item.isSlider()) {
+            auto track=sliderTrack(item.bounds);
+            paint({65,108,68,7},track);
+            const float fill=std::round(track.w*owner.settings.volume[item.action-Master]/100.f);
+            track.w=fill;
+            if (fill>0) paint({65,116,68,7},track);
+            auto grip=layout.box(x,103,11,15);
+            grip.x=std::round(track.x+fill-grip.w*.5f);
+            paint({focus==i ? 148.f : 135.f,108,11,15},grip);
+            label(item.label,x,118,1,focus==i ? gold : ivory,78);
+            continue;
+        }
         const int row=focus==i?1:(item.action==Back || item.action==Options || item.action==Reset ? 2 : 0);
         const SDL_FRect button{0,float(row*24),160,24};
         SDL_RenderTexture9Grid(renderer,art.get(),&button,12,12,6,6,layout.scale,&item.bounds);

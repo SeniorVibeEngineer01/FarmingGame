@@ -2,6 +2,7 @@
 #include "scene_manager.h"
 #include "lan_session.h"
 #include "game/view/sunrise.h"
+#include <optional>
 #include <vector>
 
 class StartMenu final : public Scene {
@@ -23,6 +24,7 @@ private:
         Action action;
         SDL_FRect bounds;
         std::string label;
+        bool isSlider() const { return action>=Master && action<=Effects; }
     };
     SDL_Renderer* renderer;
     SceneManager& owner;
@@ -33,6 +35,8 @@ private:
     Sunrise landscape;
     Page page=Home;
     int focus=0, binding=-1;
+    struct Drag { int index; bool touch; SDL_FingerID finger; };
+    std::optional<Drag> slider;
     double clock=0;
     std::string status, address;
     void change(Page next);

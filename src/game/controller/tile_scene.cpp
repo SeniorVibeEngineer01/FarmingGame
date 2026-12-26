@@ -43,7 +43,7 @@ void TileScene::populateVillage() {
     std::string version;
     std::vector<IsoBases::Placement> sites;
     if (!sceneManager.villageDirectory.empty()) {
-        villageSave=sceneManager.villagePath(tileModel.terrainSeed());
+        villageSave=sceneManager.villagePath(region.regionId());
         std::error_code error;
         if (std::filesystem::exists(villageSave,error)) saved.open(villageSave);
         if (error || saved.fail() || (saved.is_open() && !readLayout(saved,version,sites))) {

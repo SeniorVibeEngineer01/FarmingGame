@@ -9,8 +9,8 @@ class SceneManager {
 public:
     // Only the interactive application opts into persistent villages.
     std::filesystem::path villageDirectory;
-    // Both local menu entries open the same map. Only the initial visibility
-    // of the village's story objectives differs. LAN and demos opt out.
+    // New solo worlds each have their own directory. The original map still
+    // carries the story chapters. LAN and demos opt out.
     enum Chronicle { Disabled, Hidden, Following };
     Chronicle chronicle=Disabled;
 
@@ -31,7 +31,8 @@ public:
 
     GameSettings settings;
     unsigned guestPan=0; // Physical keys stay local. The second player sends four direction flags.
-    unsigned worldSeed=123545;
+    unsigned worldSeed=storySeed;
+    std::string worldName;
     bool menuEnabled=false, menuRequested=false;
 
     void setScene(std::unique_ptr<Scene> newScene) {

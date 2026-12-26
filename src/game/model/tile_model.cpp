@@ -10,7 +10,12 @@ TileModel::TileModel(const Selection& selection, Biome (*terrainOverride)(int, i
 }
 
 std::uint64_t TileModel::terrainSeed() const {
-    return selection.regionId();
+    // Retain the original terrain and save headers for the pre-seed map.
+    if (selection.worldSeed==storySeed) return selection.regionId();
+    // Only the seed and snapped cell choose the noise field. A change to
+    // the map palette must not move mountains or forests to different tiles.
+    const std::uint64_t cell=selection.regionId()&0xffffffffULL;
+    return cell ^ (selection.worldSeed*0x9e3779b97f4a7c15ULL);
 }
 
 namespace {

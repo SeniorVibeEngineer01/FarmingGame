@@ -4,6 +4,8 @@
 #include <string>
 #include <SDL3/SDL.h>
 
+inline constexpr std::uint32_t storySeed=123545;
+
 static constexpr int PIXEL_SIZE = 4;
 
 inline constexpr int MAP_WIDTH = 1920;

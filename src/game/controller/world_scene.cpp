@@ -50,7 +50,7 @@ WorldScene::WorldScene(SDL_Renderer* r, SceneManager& sm)
             if (result.ec!=std::errc{} || result.ptr!=stop) continue;
             // Use the original color as well as coordinates, including legacy village-0.
             const Selection site{true,int(id>>16&65535),int(id&65535),
-                WorldModel::unpackColor(static_cast<std::uint32_t>(id>>32))};
+                WorldModel::unpackColor(static_cast<std::uint32_t>(id>>32)),sm.worldSeed};
             if (!inBounds(site.x,site.y) || sm.villagePath(id)!=it->path()) continue;
             regions.push_back({site,it->path(),readAlert(it->path())});
             std::error_code error;
@@ -91,7 +91,10 @@ void WorldScene::openRegion(Point point) {
 }
 
 void WorldScene::visit(std::size_t index,bool added) {
-    const auto site=regions[index].site;
+    auto site=regions[index].site;
+    // Keep existing LAN and demo villages on their original generator.
+    if (sceneManager.menuEnabled && sceneManager.chronicle==SceneManager::Disabled)
+        site.worldSeed=storySeed;
     journey=std::make_unique<RegionLoad>(renderer,site,index,added);
 }
 
@@ -225,7 +228,9 @@ void WorldScene::renderMap(double fps) {
         }
     }
     Text label(w>=550?2:1,{255,226,154,255},1,renderer);
-    label.drawText(20,20,i18n::tr("WELTKARTE   /   ")+std::to_string(regions.size())+(regions.size()==1?i18n::tr(" GEBIET"):i18n::tr(" GEBIETE")),true,{22,28,47,238},10);
+    const auto title=sceneManager.worldName.empty() ? std::string(i18n::tr("WELTKARTE   /   ")) :
+        sceneManager.worldName+"   /   ";
+    label.drawText(20,20,title+std::to_string(regions.size())+(regions.size()==1?i18n::tr(" GEBIET"):i18n::tr(" GEBIETE")),true,{22,28,47,238},10);
     label.setColor({238,246,221,255});
     label.drawText(20,50,regions.empty() ? i18n::tr("FELD WAEHLEN UND LAGE ANSEHEN") :
         i18n::tr("HAUS BESUCHEN ODER NEUES FELD WAEHLEN"),true,{22,28,47,218},10);

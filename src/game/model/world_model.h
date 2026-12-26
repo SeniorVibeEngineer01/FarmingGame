@@ -14,7 +14,7 @@ class WorldModel {
 public:
     enum class WaterKind : std::uint8_t { None, Sea, Lake, River };
 
-    WorldModel(unsigned seed=123545) : perlin(seed) {
+    WorldModel(unsigned seed=storySeed) : worldSeed(seed),perlin(seed) {
         // Drainage only needs one elevation per logical map pixel during generation.
         std::vector<double> heights(gridWidth * gridHeight);
         pixels.resize(MAP_WIDTH * MAP_HEIGHT);
@@ -37,7 +37,7 @@ public:
         const int sx = worldX / PIXEL_SIZE * PIXEL_SIZE;
         const int sy = worldY / PIXEL_SIZE * PIXEL_SIZE;
 
-        return {true,sx,sy,unpackColor(pixels[idx(sx,sy)])};
+        return {true,sx,sy,unpackColor(pixels[idx(sx,sy)]),worldSeed};
     }
 
     void setPixel(const int x, const int y, const int r, const int g, const int b, const int a) {
@@ -117,6 +117,7 @@ private:
     Selection selection;
     std::vector<uint32_t> pixels;
     bool dirty = true;
+    std::uint32_t worldSeed;
     siv::PerlinNoise perlin;
 
     void generatePixelArtTerrain(std::vector<double>& heights) {

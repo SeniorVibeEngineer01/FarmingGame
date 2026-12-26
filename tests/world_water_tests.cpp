@@ -479,10 +479,44 @@ static void checkDryCameraCache(SDL_Renderer* renderer, SDL_Surface* surface) {
     check(g_tilesRendered > 0, "Panning beyond the cached margin renders the new terrain");
 }
 
+static void checkSeeds() {
+    WorldModel first(0),repeat(0),other(4294967295u);
+    check(first.getPixels()==repeat.getPixels(),"The same seed recreates the entire world map");
+    check(first.getPixels()!=other.getPixels(),"A new seed changes the world map");
+    // Match cells of the same colour to guard against using only the biome as a seed.
+    for (int y=0;y<MAP_HEIGHT;y+=PIXEL_SIZE) for (int x=0;x<MAP_WIDTH;x+=PIXEL_SIZE) {
+        const auto site=first.selectionAt(x,y);
+        if (site.regionId()!=other.selectionAt(x,y).regionId()) continue;
+        TileModel a(site),b(repeat.selectionAt(x,y)),c(other.selectionAt(x,y));
+        auto recoloured=site;
+        recoloured.selectionColor.r^=1;
+        check(a.terrainSeed()==TileModel(recoloured).terrainSeed(),"Map colours do not seed new villages");
+        check(a.terrainSeed()==b.terrainSeed() && a.terrainSeed()!=c.terrainSeed(),
+              "Even identical cells in two maps use their own world seed");
+        check(a.terrainSeed()!=TileModel(first.selectionAt(x+PIXEL_SIZE,y)).terrainSeed(),
+              "Adjacent regions have different seeds");
+        bool changed=false;
+        for (int j=20;j<350;j+=19) for (int i=5;i<320;i+=17) {
+            check(a.getBiome(i,j)==b.getBiome(i,j) && a.getElevationAtVertex(i,j)==b.getElevationAtVertex(i,j),
+                  "The same world seed recreates the isometric terrain");
+            const auto one=a.tree(j*TILE_SIZE+i),two=b.tree(j*TILE_SIZE+i);
+            check(bool(one)==bool(two) && (!one || (one->art==two->art && one->foot.x==two->foot.x &&
+                  one->foot.y==two->foot.y)),"Forest placement also repeats");
+            changed|=a.getElevationAtVertex(i,j)!=c.getElevationAtVertex(i,j);
+        }
+        check(changed,"A different seed changes the isometric terrain");
+        return;
+    }
+    check(false,"Expected matching biomes");
+}
+
 int main() {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     check(SDL_Init(SDL_INIT_VIDEO), "Initialize headless world-water renderer");
+    checkSeeds();
     WorldModel world;
+    const auto legacy=world.selectionAt(100,300);
+    check(TileModel(legacy).terrainSeed()==legacy.regionId(),"Original story terrain is preserved");
     using Kind = WorldModel::WaterKind;
     int sea = 0, rivers = 0, lakes = 0;
     SDL_Point river{};

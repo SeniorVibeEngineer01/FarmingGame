@@ -478,6 +478,13 @@ void soften(std::vector<Light>& input,int radius,std::vector<Light>& tmp,int w=w
     const auto pass=[&](int count,int lines,int stride,int step) {
         for (int line=0;line<lines;++line) {
             const auto sample=[&](int i){return input[line*step+std::clamp(i,0,count-1)*stride];};
+            // Animated patches use three taps. Sum them locally so a moving sprite
+            // cannot change a distant background pixel through accumulated roundoff.
+            if (radius==1) {
+                for (int i=0;i<count;++i)
+                    tmp[line*step+i*stride]=(sample(i-1)+sample(i)+sample(i+1))*(1.f/3);
+                continue;
+            }
             Light sum{};
             for (int i=-radius;i<=radius;++i) sum=sum+sample(i);
             for (int i=0;i<count;++i) {

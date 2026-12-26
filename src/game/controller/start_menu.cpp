@@ -283,7 +283,7 @@ void StartMenu::backdrop(int w,int h) {
 void StartMenu::render(double fps) {
     if (game) {
         game->render(fps);
-        if (lan) lan->publish(renderer);
+        if (lan) lan->publish(renderer,game->combatMusic());
         return;
     }
     int w,h;
@@ -334,7 +334,8 @@ void StartMenu::render(double fps) {
                 if (binding!=-1) hint="A-Z  0-9   BELEGTE TASTEN TAUSCHEN   ESC ABBRUCH";
                 else if (focus==0) hint="SPARSAM   RUHIGES WASSER UND WENIGER DETAILS";
                 else if (focus==1) hint="PFEILTASTEN WECHSELN DIE BILDRATE";
-                else if (focus>=2 && focus<=4) hint="LINKS +   RECHTS -   TON FOLGT SPAETER";
+                else if (focus==2 || focus==3) hint="LINKS +   RECHTS -   0 % STUMM";
+                else if (focus==4) hint="LINKS +   RECHTS -   EFFEKTE FOLGEN SPAETER";
                 else if (focus>=5 && focus<=8) hint="KAMERATASTE AUSWAEHLEN UND NEU BELEGEN";
                 label(hint,0,211,1,gold,248);
             }

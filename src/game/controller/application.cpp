@@ -1,5 +1,6 @@
 #include "application.h"
 #include "start_menu.h"
+#include "game/audio/game_music.h"
 #include "engine/ui/text.h"
 #include <cstdio> // For std::snprintf
 #include <algorithm> // For std::max
@@ -61,6 +62,9 @@ bool Application::init() {
 }
 
 void Application::run() {
+    GameMusic music;
+    if (!music.start(sceneManager.settings))
+        SDL_LogWarn(SDL_LOG_CATEGORY_AUDIO,"Music unavailable: %s",SDL_GetError());
     SDL_Event event;
     bool showDiagnostics = false;
 
@@ -152,6 +156,7 @@ void Application::run() {
         // Measure update step performance
         const Uint64 startUpdate = SDL_GetPerformanceCounter();
         sceneManager.update(dt);
+        music.update(sceneManager.combatMusic(),sceneManager.settings);
         const Uint64 endUpdate = SDL_GetPerformanceCounter();
         updateAccum += static_cast<double>(endUpdate - startUpdate) / static_cast<double>(perfFreq);
 

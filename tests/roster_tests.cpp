@@ -1429,9 +1429,11 @@ static void checkControls(SDL_Renderer* renderer, SDL_Surface* surface, const ch
     frame("golem");
     click(hud.village(1));
     frame("marshal");
+    require(!scene.combatMusic(),"Viewing the Marshal without an attack stays peaceful");
     const int before=pixels(251,215,109);
     click({surface->w/2.0f,surface->h*0.48f-52,0,0});
     frame("target");
+    require(scene.combatMusic(),"An attack order cues the battle arrangement");
     require(pixels(251,215,109)>before,"Clicking an enemy hall marks it as the group's target");
     for (int i=0;i<36;++i) scene.update(0.05);
     click(hud.village(0));

@@ -54,6 +54,7 @@ public:
         return returnPending;
     }
 
+    bool combatMusic() const { return activeScene && activeScene->combatMusic(); }
     bool loading() const { return activeScene && activeScene->loading(); }
     bool handlesEscape() const { return activeScene && activeScene->handlesEscape(); }
 

@@ -721,6 +721,20 @@ void TileScene::drawUnitMarkers() {
         draw(markerFor(i),selected.contains(i));
 }
 
+bool TileScene::combatMusic() const {
+    if (finished() || reading) return false;
+    if (skeleton.playerInCombat()) return true;
+    for (std::size_t i=0;i<allyOrders.size();++i) {
+        const auto& order=allyOrders[i];
+        if (defenders[i].health>0 && (order.enemy || order.attack.phase<1 || defenders[i].hitCooldown>0))
+            return true;
+    }
+    for (const auto& foe:skeleton.fighters())
+        if (foe.health>0 && (foe.raiding || foe.windup>0 || foe.strikeAnimation>0 ||
+            foe.shotTime>0 || foe.hitFlash>0)) return true;
+    return false;
+}
+
 void TileScene::updateVillage(double dt) {
     if (skeleton.remainingPlayerHealth()>0) player->update(dt);
     updateAllies(static_cast<float>(std::clamp(dt,0.0,0.25)));

@@ -23,7 +23,7 @@ set(SDL_TEST_LIBRARY    OFF CACHE BOOL "Disable SDL test library" FORCE)
 set(SDL_TESTS           OFF CACHE BOOL "Disable SDL tests" FORCE)
 set(SDL_HAPTIC          OFF CACHE BOOL "Disable SDL haptic subsystem" FORCE)
 set(SDL_SENSOR          OFF CACHE BOOL "Disable SDL sensor subsystem" FORCE)
-set(SDL_AUDIO           OFF CACHE BOOL "Build SDL audio support")
+set(SDL_AUDIO           ON  CACHE BOOL "Build SDL audio support" FORCE)
 set(SDL_CAMERA          OFF CACHE BOOL "Build SDL camera support")
 
 # Desktop packages ship just the game and its assets. Only Android loads SDL via JNI.
@@ -122,6 +122,7 @@ target_include_directories(FarmingGame PRIVATE
 )
 # Build the shared gameplay sources once for the game and tests.
 add_library(FarmingGameScenes STATIC
+        src/game/audio/game_music.cpp
         src/game/model/entities/player.cpp
         src/game/model/entities/skeleton_encounter.cpp
         src/game/model/entities/village_defence.cpp
@@ -217,6 +218,8 @@ file(GLOB ENDING_ASSETS CONFIGURE_DEPENDS
         "${ASSETS_DIR}/village_awakening_*.png"
         "${ASSETS_DIR}/village_pardon_*.png")
 set(GAME_ASSETS
+        "${ASSETS_DIR}/morgentau.wav"
+        "${ASSETS_DIR}/glutwacht.wav"
         ${ROSTER_ASSETS}
         "${ASSETS_DIR}/roster_petals.png"
         "${ASSETS_DIR}/roster_hits.png"
@@ -345,7 +348,10 @@ if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
     add_executable(start_menu_tests tests/start_menu_tests.cpp)
     target_link_libraries(start_menu_tests PRIVATE FarmingGameScenes)
     add_test(NAME start_menu COMMAND start_menu_tests)
-    foreach(target character_animation_tests scene_transition_tests roster_tests world_water_tests start_menu_tests)
+    add_executable(music_tests tests/music_tests.cpp)
+    target_link_libraries(music_tests PRIVATE FarmingGameScenes)
+    add_test(NAME music COMMAND music_tests)
+    foreach(target character_animation_tests scene_transition_tests roster_tests world_water_tests start_menu_tests music_tests)
         if(TARGET FarmingGameAssets)
             add_dependencies(${target} FarmingGameAssets)
         else()

@@ -40,6 +40,7 @@ public:
     ~TileScene() override;
     bool handlesEscape() const override { return reading || overview || finished() || panel.active() || builderSelected(); }
 
+    bool combatMusic() const override;
     void showOverview();
     void handleEvent(SDL_Event& event) override;
     void update(double dt) override;

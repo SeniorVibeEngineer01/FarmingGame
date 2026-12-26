@@ -8,6 +8,7 @@ class StartMenu final : public Scene {
 public:
     StartMenu(SDL_Renderer*,SceneManager&);
     ~StartMenu() override;
+    bool combatMusic() const override { return game ? game->combatMusic() : lan && lan->combatMusic(); }
     bool loading() const override { return game && game->loading(); }
     bool handlesEscape() const override;
     void handleEvent(SDL_Event&) override;

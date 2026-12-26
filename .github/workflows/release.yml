@@ -81,7 +81,7 @@ jobs:
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
-        run: cmake --build build --parallel --target FarmingGame start_menu_tests scene_transition_tests
+        run: cmake --build build --parallel --target FarmingGame start_menu_tests scene_transition_tests music_tests
 
       - name: Prepare Release Folder
         run: |
@@ -94,8 +94,8 @@ jobs:
           # Copy the deployed assets folder recursively
           cp -r build/assets release/assets
 
-      - name: Test menus and transitions
-        run: ctest --test-dir build -C Release -R '^(start_menu|scene_transition)$' --output-on-failure --no-tests=error
+      - name: Test menus, scene transitions and music
+        run: ctest --test-dir build -C Release -R '^(start_menu|scene_transition|music)$' --output-on-failure --no-tests=error
 
       - name: Render a village from the Linux release
         run: python3 tests/capture_camera_test.py release/FarmingGame
@@ -154,7 +154,8 @@ jobs:
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$apk"
           unzip -tqq "$apk" lib/arm64-v8a/{libmain.so,libSDL3.so,libSDL3_image.so,libc++_shared.so} \
-            assets/assets/{menu,tutorial_pointer,story_works,village_depot,mine_cart_20}.png
+            assets/assets/{menu,tutorial_pointer,story_works,village_depot,mine_cart_20}.png \
+            assets/assets/{morgentau,glutwacht}.wav
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v7

@@ -529,6 +529,7 @@ void checkLan() {
         !peer->join("127.0.0.1:0"),"Invalid endpoints are rejected");
     const auto target=server.address();
     require(peer->join("127.0.0.1"+target.substr(target.find(':'))),"Start a loopback connection");
+    bool combat=false;
     const auto wait=[&](auto condition,const char* why) {
         const auto start=SDL_GetTicks();
         while (!condition() && SDL_GetTicks()-start<5000) {
@@ -536,7 +537,7 @@ void checkLan() {
             if (peer) {
                 peer->poll(nullptr,480,360);
                 if (peer->state()==LanSession::Playing) {
-                    server.publish(host.renderer);
+                    server.publish(host.renderer,combat);
                     peer->display(guest.renderer,480,360);
                     SDL_RenderPresent(guest.renderer);
                 }
@@ -556,6 +557,11 @@ void checkLan() {
         return r;
     };
     wait([&]{return red()>220;},"First frame reaches a differently sized guest");
+    require(!peer->combatMusic(),"The guest starts with village music");
+    combat=true;
+    wait([&]{return peer->combatMusic();},"The guest receives the attack cue even on an unchanged screen");
+    combat=false;
+    wait([&]{return !peer->combatMusic();},"The host can return the guest to village music");
     SDL_Event e{};
     e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
     e.button.button=SDL_BUTTON_LEFT;

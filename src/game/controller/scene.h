@@ -5,6 +5,7 @@
 class Scene {
 public:
     virtual ~Scene() = default;
+    virtual bool combatMusic() const { return false; }
     virtual bool loading() const { return false; }
     virtual bool handlesEscape() const { return false; }
     virtual void handleEvent(SDL_Event& event) = 0;

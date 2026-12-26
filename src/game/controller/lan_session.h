@@ -19,7 +19,8 @@ public:
     bool join(const std::string& address);
     void approve();
     void poll(SceneManager* game, int width, int height);
-    void publish(SDL_Renderer* renderer);
+    bool combatMusic() const;
+    void publish(SDL_Renderer* renderer,bool combat);
     void display(SDL_Renderer* renderer, int width, int height);
     void control(const SDL_Event& event, int width, int height, const GameSettings& settings);
 private:

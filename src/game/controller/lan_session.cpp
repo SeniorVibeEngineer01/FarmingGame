@@ -78,7 +78,7 @@ using Bytes=std::vector<unsigned char>;
 constexpr int maxWidth=960,maxHeight=540;
 constexpr size_t limit=maxWidth*maxHeight*2+16;
 static_assert(GameSettings::ShortcutCount==5);
-constexpr unsigned char hello[]={'H','A','I','N',2};
+constexpr unsigned char hello[]={'H','A','I','N',3};
 // Opcodes 0..2 are frame acknowledgement and clicks, 3..7 are the village shortcuts.
 constexpr Uint8 hover=8,leave=9,zoomIn=10,zoomOut=11,pan=16;
 void append(Bytes& b, unsigned value) {
@@ -95,7 +95,7 @@ SDL_FRect viewport(int w,int h,int x,int y) {
 struct LanSession::Link {
     State status=Closed;
     Socket listener=invalid,peer=invalid;
-    bool server=false, connecting=false, inFlight=false;
+    bool server=false, connecting=false, inFlight=false, combat=false;
     std::string address;
     Uint64 last=0, next=0;
     Bytes input,output;
@@ -164,6 +164,7 @@ struct LanSession::Link {
 LanSession::LanSession():link(std::make_unique<Link>()) {}
 LanSession::~LanSession()=default;
 LanSession::State LanSession::state() const { return link->status; }
+bool LanSession::combatMusic() const { return link->status==Playing && link->combat; }
 std::string LanSession::address() const { return link->address; }
 
 bool LanSession::host(unsigned short port) {
@@ -261,7 +262,7 @@ void LanSession::poll(SceneManager* game,int w,int h) {
 
 // Send changed spans of RGB565 pixels. One outstanding frame at a time keeps a
 // slow link from accumulating seconds of stale frames. No desktop capture.
-void LanSession::publish(SDL_Renderer* renderer) {
+void LanSession::publish(SDL_Renderer* renderer,bool combat) {
     auto& l=*link;
     if (!l.server || l.status!=Playing || !l.output.empty() || l.inFlight || SDL_GetTicks()<l.next) return;
     l.next=SDL_GetTicks()+83;
@@ -301,6 +302,8 @@ void LanSession::publish(SDL_Renderer* renderer) {
         for (auto pixel:l.pixels) append(data,pixel);
         data[4]=1;
     }
+    // Send only the battle cue. Guests mix the music locally at their own volume.
+    if (combat) data[4]|=2;
     const auto size=data.size()-8;
     data[5]=Uint8(size>>16); data[6]=Uint8(size>>8); data[7]=Uint8(size);
     l.inFlight=true;
@@ -316,8 +319,9 @@ void LanSession::display(SDL_Renderer* renderer,int w,int h) {
     if (data.size()>=8) {
         const int x=word(data.data()),y=word(data.data()+2);
         const size_t size=65536u*data[5]+word(data.data()+6);
-        if (!x || !y || x>maxWidth || y>maxHeight || data[4]>1 || size>size_t(x*y*2) || size%2 ||
-            (data[4] && size!=size_t(x*y*2))) { l.stop(); return; }
+        const bool raw=(data[4]&1)!=0;
+        if (!x || !y || x>maxWidth || y>maxHeight || data[4]>3 || size>size_t(x*y*2) || size%2 ||
+            (raw && size!=size_t(x*y*2))) { l.stop(); return; }
         if (data.size()>=8+size) {
             if (l.width!=x || l.height!=y) {
                 l.texture.reset(SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGB565,SDL_TEXTUREACCESS_STREAMING,x,y));
@@ -328,8 +332,8 @@ void LanSession::display(SDL_Renderer* renderer,int w,int h) {
             }
             size_t i=0;
             for (size_t p=8;p<8+size;) {
-                const auto block=data[4] ? 1u : word(data.data()+p);
-                if (!data[4]) p+=2;
+                const auto block=raw ? 1u : word(data.data()+p);
+                if (!raw) p+=2;
                 const auto n=block&32767u;
                 if (!n || i+n>l.pixels.size()) { l.stop(); return; }
                 if (block&32768u) i+=n;
@@ -340,6 +344,7 @@ void LanSession::display(SDL_Renderer* renderer,int w,int h) {
             }
             if (i!=l.pixels.size()) { l.stop(); return; }
             SDL_UpdateTexture(l.texture.get(),nullptr,l.pixels.data(),2*x);
+            l.combat=(data[4]&2)!=0;
             data.erase(data.begin(),data.begin()+8+size);
             l.output.push_back(0);
             l.last=SDL_GetTicks();

@@ -325,10 +325,13 @@ static void checkRegionalRestart(SDL_Renderer* renderer) {
     std::ofstream(other)<<"unchanged";
     scenes.setScene(std::make_unique<WorldScene>(renderer,scenes));
     scenes.enterScene(std::make_unique<TileScene>(renderer,scenes,region));
+    require(!scenes.combatMusic(),"Enter the region with the village arrangement");
     for (int i=0;i<380;++i) scenes.update(.25);
+    require(scenes.combatMusic(),"An incoming raid also cues the battle arrangement");
     require(scenes.returnToPreviousAfterEvent(),"Keep world scene while switching regions");
     SDL_Event event{};
     scenes.handleEvent(event);
+    require(!scenes.combatMusic(),"Returning to the world releases the battle cue");
     const auto ongoing=read(save);
     require(ongoing.find("DAY1 455\n")!=std::string::npos,"Persist the region clock after 95 seconds");
     require(ongoing.find("DEFENCE1 1 ")!=std::string::npos,"Persist the first attack");

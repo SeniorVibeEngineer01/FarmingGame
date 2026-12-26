@@ -1,4 +1,5 @@
 #include "upgrade_menu.h"
+#include "game/i18n/language.h"
 
 void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus, const VillageEconomy& economy,
                        const StrategySprites::Atlas& atlas, const FigureAnimations::LevelSheets& friends,
@@ -28,7 +29,7 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
         const auto box=tab(i);
         fill(box,focus.tab==i?moss:navy);
         if (focus.tab==i) fill({box.x,box.y+box.h-2*s,box.w,2*s},mint);
-        label(box,tabs[i],paper);
+        label(box,i18n::tr(tabs[i]),paper);
     }
     const auto portrait=[&](U::Target t,int rank,SDL_FPoint foot,float scale) {
         const int i=t.slot;
@@ -73,13 +74,13 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
             const SDL_Color life=hp*3<capacity?SDL_Color{255,142,107,255}:mint;
             fill({tx,box.y+22*s,37*s,5*s},slate);
             fill({tx,box.y+22*s,37*s*std::clamp(hp,0,capacity)/capacity,5*s},life);
-            const auto health=std::to_string(hp)+"/"+std::to_string(capacity)+" LP";
-            label({tx+44*s,box.y+17*s,space,16*s},fallen?"GEFALLEN":health,life,true);
+            const auto health=std::to_string(hp)+"/"+std::to_string(capacity)+i18n::tr(" LP");
+            label({tx+44*s,box.y+17*s,space,16*s},fallen?i18n::tr("GEFALLEN"):health,life,true);
         }
         const float line=box.y+(capacity?33:22)*s;
         label({tx,line,42*s,17*s},std::to_string(rank)+"/"+std::to_string(limit),rank==limit?amber:muted,true);
         const bool locked=!levels.blocked(t).empty();
-        const auto value=fallen?"ERSATZ":rank==limit?"MAX":locked?"GESPERRT":std::to_string(cost)+" ERZ";
+        const auto value=fallen?i18n::tr("ERSATZ"):rank==limit?i18n::tr("MAX"):locked?i18n::tr("GESPERRT"):std::to_string(cost)+i18n::tr(" ERZ");
         const bool ready=fallen?canReplace:!locked && ore>=cost;
         label({tx+44*s,line,space,17*s},value,canReplace?amber:ready?mint:muted,true);
         if (canReplace) fill({box.x,box.y+box.h-2*s,box.w,2*s},amber);
@@ -108,12 +109,12 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
         } else portrait(focus,stage,{box.x+64*widthScale,box.y+47*s},s*1.26f);
     }
     const auto [hp,capacity]=levels.health(focus);
-    const auto health=capacity?"   "+std::to_string(hp)+"/"+std::to_string(capacity)+" LP":"";
-    label(rect(4,top+3,342,21),levels.name(focus)+"   STUFE "+std::to_string(rank)+"/"+std::to_string(limit)+health,amber);
+    const auto health=capacity?"   "+std::to_string(hp)+"/"+std::to_string(capacity)+i18n::tr(" LP"):"";
+    label(rect(4,top+3,342,21),levels.name(focus)+i18n::tr("   STUFE ")+std::to_string(rank)+"/"+std::to_string(limit)+health,amber);
     const bool hut=focus.tab==U::Village && levels.kind(focus.slot)==StrategyCampaign::BuilderHut;
     const bool damaged=focus.tab==U::Village && hp<capacity;
     if (hut || damaged) {
-        label(rect(4,top+21,342,14),hut?"ARBEITER ANKLICKEN, DANN ZIEL":"BAUARBEITER ZUM REPARIEREN SCHICKEN",mint);
+        label(rect(4,top+21,342,14),hut?i18n::tr("ARBEITER ANKLICKEN, DANN ZIEL"):i18n::tr("BAUARBEITER ZUM REPARIEREN SCHICKEN"),mint);
         label(rect(4,top+35,342,14),levels.effect(focus),paper);
     } else label(rect(4,top+24,342,22),levels.effect(focus),paper);
     const bool fallen=focus.tab==U::Squad && focus.slot && hp<=0;
@@ -125,7 +126,7 @@ void UpgradeMenu::draw(SDL_Renderer* renderer, const U& levels, U::Target focus,
     const SDL_Color accent=rank==limit && !fallen?amber:ready?mint:muted;
     fill({button.x,button.y+button.h-2*s,button.w,2*s},accent);
     const auto action=!status.empty()?status:ready?
-        (fallen?"ERSETZEN   ":"AUFWERTEN   ")+std::to_string(cost)+" ERZ":
-        ore<cost?"NOCH "+std::to_string(cost-ore)+" ERZ":"ERSATZ GESPERRT";
+        (fallen?i18n::tr("ERSETZEN   "):i18n::tr("AUFWERTEN   "))+std::to_string(cost)+i18n::tr(" ERZ"):
+        ore<cost?i18n::tr("NOCH ")+std::to_string(cost-ore)+i18n::tr(" ERZ"):i18n::tr("ERSATZ GESPERRT");
     label(button,action,ready?paper:accent);
 }

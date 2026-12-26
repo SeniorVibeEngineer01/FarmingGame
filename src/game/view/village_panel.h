@@ -1,4 +1,5 @@
 #pragma once
+#include "game/i18n/language.h"
 
 #include <cmath>
 #include <optional>
@@ -30,10 +31,10 @@ public:
 
     static const char* constructionName(C::Kind kind) {
         switch (kind) {
-            case C::Mine: return "MINE";
-            case C::Wall: return "MAUER";
-            case C::BuilderHut: return "BAUHUETTE";
-            default: return "WACHTURM";
+            case C::Mine: return i18n::tr("MINE");
+            case C::Wall: return i18n::tr("MAUER");
+            case C::BuilderHut: return i18n::tr("BAUHUETTE");
+            default: return i18n::tr("WACHTURM");
         }
     }
 
@@ -55,8 +56,8 @@ public:
                 while (size>1 && text.measureTextWidth(value)>r.w-4) text.setScale(--size);
                 text.drawText(r.x+(r.w-text.measureTextWidth(value))/2,r.y+(r.h-text.lineHeight())/2,value,false);
             };
-            label(info,"INFO",{250,238,208,255});
-            label(upgrade,cost?"UPGRADE "+std::to_string(cost):"MAX",
+            label(info,i18n::tr("INFO"),{250,238,208,255});
+            label(upgrade,cost?i18n::tr("AUSBAU ")+std::to_string(cost):i18n::tr("MAX"),
                   ready?SDL_Color{255,202,99,255}:SDL_Color{170,184,199,255});
         }
     };
@@ -160,9 +161,9 @@ public:
         const float s=ui.dockScale;
         fill(renderer,wallet,navy);
         ore(renderer,wallet.x+11*s,wallet.y+8*s,1.5f*s);
-        label({wallet.x+20*s,wallet.y,wallet.w-20*s,16*s},std::to_string(economy.ore(0))+" ERZ",amber);
+        label({wallet.x+20*s,wallet.y,wallet.w-20*s,16*s},std::to_string(economy.ore(0))+i18n::tr(" ERZ"),amber);
         const auto tenths=std::lround(economy.orePerSecond(0)*10);
-        const auto rate="+"+std::to_string(tenths/10)+","+std::to_string(tenths%10)+" ERZ/S";
+        const auto rate=i18n::format("+{0},{1} ERZ/S",{std::to_string(tenths/10),std::to_string(tenths%10)});
         label({wallet.x,wallet.y+16*s,wallet.w,16*s},rate,tenths?SDL_Color{92,209,161,255}:muted);
         const auto icon=[&](SDL_FRect box,int index,float x) {
             const SDL_FRect src{index*16.f,0,16,16};
@@ -172,7 +173,7 @@ public:
         constexpr SDL_Color flags[]{{89,215,167,255},{213,129,237,255},{247,140,75,255}};
         const auto menu=ui.menu();
         box(menu,menuOpen || SDL_PointInRectFloat(&pointer,&menu)?moss:navy,{92,209,161,255});
-        label({menu.x,menu.y,menu.w-21*s,menu.h},"DORFMENUE",paper);
+        label({menu.x,menu.y,menu.w-21*s,menu.h},i18n::tr("DORFMENUE"),paper);
         icon(menu,menuOpen?9:8,71);
         if (menuOpen) {
             const auto entry=[&](SDL_FRect rect,int sprite,const char* name,SDL_Color border) {
@@ -180,12 +181,12 @@ public:
                 icon(rect,sprite,6);
                 label({rect.x+30*s,rect.y,rect.w-32*s,rect.h},name,paper);
             };
-            entry(ui.workshop(),0,"KASERNE",{92,209,161,255});
-            entry(ui.build(),1,"BAUEN",amber);
-            entry(ui.levels(),2,"DORF",{119,198,231,255});
-            entry(ui.trade(),3,"HANDEL",economy.trade().canUpgrade(economy.ore(0))?amber:muted);
-            entry(ui.overview(),10,"UEBERSICHT",amber);
-            entry(ui.world(),11,"WELTKARTE",{92,209,161,255});
+            entry(ui.workshop(),0,i18n::tr("KASERNE"),{92,209,161,255});
+            entry(ui.build(),1,i18n::tr("BAUEN"),amber);
+            entry(ui.levels(),2,i18n::tr("DORF"),{119,198,231,255});
+            entry(ui.trade(),3,i18n::tr("HANDEL"),economy.trade().canUpgrade(economy.ore(0))?amber:muted);
+            entry(ui.overview(),10,i18n::tr("UEBERSICHT"),amber);
+            entry(ui.world(),11,i18n::tr("WELTKARTE"),{92,209,161,255});
         }
         constexpr const char* tips[]{"HEIMAT","MARSCHALL","BRUMMFELS"};
         for (int i=0;i<3;++i) {
@@ -196,7 +197,7 @@ public:
             if (hover && !active()) {
                 const SDL_FRect tip{std::clamp(rect.x-26*s,2.f,width-100*s),rect.y+rect.h+2,98*s,21*s};
                 fill(renderer,tip,navy);
-                label(tip,tips[i],paper);
+                label(tip,i18n::tr(tips[i]),paper);
             }
         }
         const auto count=ui.selection();
@@ -213,52 +214,54 @@ public:
             };
             const auto top=ui.ledger(0,42);
             box(top,navy,flags[0]);
-            line(top,0,1,132,VillageTrade::names[trade.level()-1],amber);
-            line(top,132,1,167,"RESERVE "+std::to_string(VillageTrade::reserve)+" ERZ",muted);
+            line(top,0,1,132,i18n::tr(VillageTrade::names[trade.level()-1]),amber);
+            line(top,132,1,167,i18n::tr("RESERVE ")+std::to_string(VillageTrade::reserve)+i18n::tr(" ERZ"),muted);
             for (int i=0;i<3;++i) {
                 const auto& c=contracts[i];
                 const auto& merchant=trade.merchant(i);
                 const bool unlocked=trade.unlocked(i) && merchant.length>0;
-                line(top,i*94.f,20,i==2?111.f:94.f,std::to_string(trade.goods(i))+" "+c.goods,unlocked?paper:muted);
+                line(top,i*94.f,20,i==2?111.f:94.f,std::to_string(trade.goods(i))+" "+i18n::tr(c.goodsName(trade.goods(i))),unlocked?paper:muted);
                 const auto card=ui.route(i);
                 const bool focus=following==i;
                 box(card,focus?moss:navy,{59,77,91,255});
                 if (auto* portrait=traders?traders->get(renderer,merchant.level):nullptr)
                     FigureAnimations::drawCell(renderer,portrait,12*i+8,12,50,50,{25,47},
                         {card.x+18*tradeSize,card.y+36*tradeSize},tradeSize*32/50,SDL_FLIP_NONE,unlocked?paper:muted);
-                const auto title=std::string(c.destination)+" "+std::to_string(c.cost)+" "+
-                    (i?contracts[i-1].goods:"ERZ")+">"+std::to_string(trade.yield(i))+" "+(i==2?"WERKZ.":c.goods);
+                const int amount=trade.yield(i);
+                const auto title=i18n::format("{0} {1} {2}>{3} {4}",{i18n::tr(c.destination),std::to_string(c.cost),
+                    i ? i18n::tr(contracts[i-1].goodsName(c.cost)) : i18n::tr("ERZ"),
+                    std::to_string(amount),i18n::tr(c.goodsName(amount))});
                 line(card,32,2,197,title,unlocked?paper:muted);
                 std::string status;
-                if (!merchant.length) status="KEIN LANDWEG";
-                else if (!unlocked) status=std::string("AB ")+VillageTrade::names[i];
-                else if (merchant.delivered()) status="GELIEFERT";
+                if (!merchant.length) status=i18n::tr("KEIN LANDWEG");
+                else if (!unlocked) status=std::string(i18n::tr("AB "))+i18n::tr(VillageTrade::names[i]);
+                else if (merchant.delivered()) status=i18n::tr("GELIEFERT");
                 else if (merchant.away()) {
-                    status=merchant.atMarket()?"TAUSCH":merchant.returning()?"HEIMWEG":"HINWEG";
-                    status+="  "+std::to_string(static_cast<int>(std::ceil(merchant.arrival()-merchant.time)))+" S";
+                    status=merchant.atMarket()?i18n::tr("TAUSCH"):merchant.returning()?i18n::tr("HEIMWEG"):i18n::tr("HINWEG");
+                    status+="  "+std::to_string(static_cast<int>(std::ceil(merchant.arrival()-merchant.time)))+i18n::tr(" S");
                     fill(renderer,{card.x,card.y+39*tradeSize,static_cast<float>(merchant.time/merchant.arrival())*229*tradeSize,3*tradeSize},amber);
-                } else if (!merchant.enabled) status="PAUSIERT";
-                else if (trade.full(i)) status="LAGER VOLL";
-                else if (!i) status="START AB "+std::to_string(VillageTrade::reserve+c.cost)+" ERZ";
-                else status=std::string("WARTET AUF ")+contracts[i-1].goods;
+                } else if (!merchant.enabled) status=i18n::tr("PAUSIERT");
+                else if (trade.full(i)) status=i18n::tr("LAGER VOLL");
+                else if (!i) status=i18n::tr("START AB ")+std::to_string(VillageTrade::reserve+c.cost)+i18n::tr(" ERZ");
+                else status=std::string(i18n::tr("WARTET AUF "))+i18n::tr(contracts[i-1].goods);
                 line(card,32,20,197,status,unlocked?amber:muted);
                 if (unlocked) {
                     box(ui.toggle(i),merchant.enabled?moss:navy,flags[0]);
-                    label(ui.toggle(i),merchant.enabled?"PAUSE":"START",paper);
-                } else label(ui.toggle(i),"STUFE "+std::to_string(i+1),muted);
+                    label(ui.toggle(i),merchant.enabled?i18n::tr("PAUSE"):i18n::tr("START"),paper);
+                } else label(ui.toggle(i),i18n::tr("STUFE ")+std::to_string(i+1),muted);
             }
             const auto next=ui.upgrade();
             if (trade.complete()) {
                 box(next,moss,amber);
-                line(next,0,2,299,"HANDELSSTADT   +2 ERZ JE MINE",amber);
-                line(next,0,21,299,"VERKAUF   1 WERKZEUG > "+std::to_string(VillageTrade::salePrice)+" ERZ",paper);
+                line(next,0,2,299,i18n::tr("HANDELSSTADT   +2 ERZ JE MINE"),amber);
+                line(next,0,21,299,i18n::tr("VERKAUF   1 WERKZEUG > ")+std::to_string(VillageTrade::salePrice)+i18n::tr(" ERZ"),paper);
             } else {
                 const auto& c=contracts[trade.level()-1];
                 const bool ready=trade.canUpgrade(economy.ore(0));
                 box(next,ready?moss:navy,ready?amber:muted);
-                line(next,0,2,299,std::string("AUSBAU ")+(trade.level()==3?"STADT":VillageTrade::names[trade.level()])+"  "+
-                     std::to_string(c.required)+" "+c.goods+" + "+std::to_string(c.ore)+" ERZ",ready?amber:paper);
-                line(next,0,21,299,c.benefit,ready?paper:muted);
+                line(next,0,2,299,std::string(i18n::tr("AUSBAU "))+(trade.level()==3?i18n::tr("STADT"):i18n::tr(VillageTrade::names[trade.level()]))+"  "+
+                     std::to_string(c.required)+" "+i18n::tr(c.goodsName(c.required))+" + "+std::to_string(c.ore)+i18n::tr(" ERZ"),ready?amber:paper);
+                line(next,0,21,299,i18n::tr(c.benefit),ready?paper:muted);
             }
             return;
         }
@@ -276,14 +279,14 @@ public:
                 atlas.draw(renderer,sprite,{card.x+card.h/2,card.y+card.h-6},size);
                 const float w=card.w-card.h;
                 label({card.x+card.h,card.y,w,card.h/2},constructionName(kind),paper);
-                label({card.x+card.h,card.y+card.h/2,w,card.h/2},std::to_string(price)+" ERZ",
+                label({card.x+card.h,card.y+card.h/2,w,card.h/2},std::to_string(price)+i18n::tr(" ERZ"),
                       ready?amber:SDL_Color{255,163,126,255});
             }
         }
         if (placement) {
             box(ui.message(),navy,notice.empty()?flags[0]:flags[2]);
             const auto price=std::to_string(economy.constructionPrice(*placement));
-            const auto action=touchPreview?" ERZ   NOCHMAL TIPPEN":" ERZ   PLATZ WAEHLEN";
+            const auto action=touchPreview?i18n::tr(" ERZ   NOCHMAL TIPPEN"):i18n::tr(" ERZ   PLATZ WAEHLEN");
             label(ui.message(),notice.empty()?std::string(constructionName(*placement))+" "+price+action:notice,
                   notice.empty()?paper:amber);
         }

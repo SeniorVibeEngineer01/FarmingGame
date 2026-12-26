@@ -1,4 +1,5 @@
 #pragma once
+#include "game/i18n/language.h"
 
 #include <algorithm>
 #include <array>
@@ -69,7 +70,7 @@ public:
     std::vector<VineStrike> vines;
     int ore = 100, tier = 1, record = 0, victories = 0;
     Expedition expedition;
-    std::string notice = "ARBEITER WAHLEN UND MINE AUF ERZADER BAUEN";
+    std::string notice = i18n::tr("ARBEITER WAHLEN UND MINE AUF ERZADER BAUEN");
     static constexpr std::array<Point, 5> deposits{{{21,24},{22,7},{41,22},{26,41},{7,26}}};
 
     static Biome terrain(int x, int y) {
@@ -174,20 +175,20 @@ public:
         if (!walkable(p) || occupied(p) || buildPrice(kind) == 0
             || std::none_of(ids.begin(),ids.end(),[&](int id) {
                 const auto* e=find(id); return e && e->kind==Worker && !e->enemy && !reserved(id);
-            })) return report("ARBEITER UND FREIES BAUFELD WAHLEN");
+            })) return report(i18n::tr("ARBEITER UND FREIES BAUFELD WAHLEN"));
         const int region = regionAt(p);
         if (kind == Mine && (p.x != deposits[region].x || p.y != deposits[region].y))
-            return report("MINE AUF ERZADER BAUEN");
+            return report(i18n::tr("MINE AUF ERZADER BAUEN"));
         if ((kind==Mine || kind==Depot || kind==Workshop) && regions[region].control != Owned)
-            return report("GEBIET ZUERST SICHERN");
-        if (kind==Workshop && region!=0) return report("KASERNE IN DER HEIMAT BAUEN");
+            return report(i18n::tr("GEBIET ZUERST SICHERN"));
+        if (kind==Workshop && region!=0) return report(i18n::tr("KASERNE IN DER HEIMAT BAUEN"));
         if (kind==Tower && region && distance(p.x,p.y,regions[region].center.x,regions[region].center.y)>6)
-            return report("FRONTTURM IN LAGERNAEHE BAUEN");
+            return report(i18n::tr("FRONTTURM IN LAGERNAEHE BAUEN"));
         if (kind==Tower && region && (!regions[region].explored || enemyBase(region)))
-            return report("FEINDLAGER ZUERST AUSSCHALTEN");
-        if (entities.size()>=110) return report("BAULIMIT ERREICHT");
+            return report(i18n::tr("FEINDLAGER ZUERST AUSSCHALTEN"));
+        if (entities.size()>=110) return report(i18n::tr("BAULIMIT ERREICHT"));
         const int cost = buildPrice(kind);
-        if (ore < cost) return report("ZU WENIG ERZ");
+        if (ore < cost) return report(i18n::tr("ZU WENIG ERZ"));
         ore -= cost;
         const int id = add(kind,p,false,0);
         order(ids,p,id);
@@ -199,14 +200,14 @@ public:
         const Kind source = kind==Worker || recallHero ? Hall : Workshop;
         if (kind!=Worker && !fighter(kind)) return false;
         if ((kind==Shield && tier<2) || (kind==Spark && tier<3))
-            return report("RATHAUS ZUERST AUSBAUEN");
+            return report(i18n::tr("RATHAUS ZUERST AUSBAUEN"));
         auto it=std::find_if(entities.begin(),entities.end(),[&](const Entity& e) {
             return e.hp>0 && !e.enemy && e.kind==source && e.progress==100;
         });
-        if (it==entities.end()) return report("REKRUTIERUNGSGEBAEUDE FEHLT");
-        if (entities.size()>=90) return report("EINHEITENLIMIT ERREICHT");
+        if (it==entities.end()) return report(i18n::tr("REKRUTIERUNGSGEBAEUDE FEHLT"));
+        if (entities.size()>=90) return report(i18n::tr("EINHEITENLIMIT ERREICHT"));
         const int cost = kind==Worker ? 15 : 30;
-        if (ore<cost) return report("ZU WENIG ERZ");
+        if (ore<cost) return report(i18n::tr("ZU WENIG ERZ"));
         const Point center=tile(*it);
         for (int radius=1;radius<=3;++radius) {
             for (int dy=-radius;dy<=radius;++dy) {
@@ -221,21 +222,21 @@ public:
                 }
             }
         }
-        return report("AUSGANG BLOCKIERT");
+        return report(i18n::tr("AUSGANG BLOCKIERT"));
     }
 
     bool research() {
         const int cost=60*tier;
-        if (tier==3 || ore<cost) return report("AUSBAU BRAUCHT ERZ UND FREIE STUFE");
+        if (tier==3 || ore<cost) return report(i18n::tr("AUSBAU BRAUCHT ERZ UND FREIE STUFE"));
         ore-=cost;
         ++tier;
-        notice="RATHAUS AUSGEBAUT";
+        notice=i18n::tr("RATHAUS AUSGEBAUT");
         return true;
     }
     bool specialize(int id, int upgrade) {
         auto* e=find(id);
         if (!e || e->enemy || e->kind!=Tower || e->progress<100 || e->upgrade || tier<2 || ore<25)
-            return report("TURMTECHNIK BRAUCHT STUFE 2 UND 25 ERZ");
+            return report(i18n::tr("TURMTECHNIK BRAUCHT STUFE 2 UND 25 ERZ"));
         e->upgrade=upgrade;
         ore-=25;
         return true;
@@ -276,7 +277,7 @@ public:
     }
     bool launch(int region, const std::vector<int>& selected, std::time_t now) {
         if (region<=0 || region>=5 || regions[region].control==Owned || tier<3 || victories<3
-            || expedition.finish || ore<60) return report("EXPEDITION BRAUCHT STUFE 3  3 SIEGE  60 ERZ");
+            || expedition.finish || ore<60) return report(i18n::tr("EXPEDITION BRAUCHT STUFE 3  3 SIEGE  60 ERZ"));
         auto* unit=expeditionFighter(selected);
         int worker=0;
         for (int id:selected) {
@@ -289,7 +290,7 @@ public:
                 if (!worker || candidate.action==Idle) worker=candidate.id;
             }
         }
-        if (!worker || !unit) return report("KAEMPFER AUSWAEHLEN  BAUARBEITER BEREITHALTEN");
+        if (!worker || !unit) return report(i18n::tr("KAEMPFER AUSWAEHLEN  BAUARBEITER BEREITHALTEN"));
         const int warrior=unit->id;
         const int chance=expeditionChance(region,unit);
         auto entropy=static_cast<std::uint64_t>(now) + static_cast<std::uint64_t>(nextId)*0x9e3779b9u;
@@ -300,7 +301,7 @@ public:
         find(warrior)->action=Idle;
         find(worker)->action=Idle;
         ore-=60;
-        notice="EXPEDITION UNTERWEGS";
+        notice=i18n::tr("EXPEDITION UNTERWEGS");
         return true;
     }
 
@@ -312,8 +313,8 @@ public:
             for (auto& e:entities) if (e.enemy && e.region==expedition.region) e.hp=0;
             if (!frontTower(expedition.region)) add(Tower,r.center,false);
             hold(expedition.region,false);
-            notice="EXPEDITION HAT GEBIET EROBERT";
-        } else notice="EXPEDITION ZURUECK  FEINDGEBIET ERKUNDET";
+            notice=i18n::tr("EXPEDITION HAT GEBIET EROBERT");
+        } else notice=i18n::tr("EXPEDITION ZURUECK  FEINDGEBIET ERKUNDET");
         expedition={};
         removeDead();
         return true;
@@ -372,7 +373,7 @@ public:
             sendRaid();
         } else if (raidTimer<=12 && !warning) {
             warning=true;
-            notice=std::string("FEINDVORSTOSS AUS ")+regions[nextRaid].name+" IN 12 SEK";
+            notice=std::string(i18n::tr("FEINDVORSTOSS AUS "))+i18n::tr(regions[nextRaid].name)+i18n::tr(" IN 12 SEK");
         }
         for (int i=1;i<5;++i) updateFront(i,dt);
         removeDead();
@@ -382,7 +383,7 @@ public:
     void resumeAfterDefeat() {
         raidTimer=25;
         warning=false;
-        notice="RATHAUS GEFALLEN  25 SEK ZUR VORBEREITUNG";
+        notice=i18n::tr("RATHAUS GEFALLEN  25 SEK ZUR VORBEREITUNG");
     }
 
     bool impendingRaid(float dt) const { return raidTimer<=dt; }
@@ -705,8 +706,8 @@ private:
             const int flank=1+region%4;
             if (auto* tower=frontTower(flank)) raid(flank,tower->id,2);
             else raid(flank,1,2);
-            notice="FEINDVORSTOSS AN ZWEI FRONTEN";
-        } else notice=std::string("FEINDVORSTOSS AUS ")+regions[region].name;
+            notice=i18n::tr("FEINDVORSTOSS AN ZWEI FRONTEN");
+        } else notice=std::string(i18n::tr("FEINDVORSTOSS AUS "))+i18n::tr(regions[region].name);
     }
     void hold(int region,bool personal) {
         auto& r=regions[region];
@@ -733,13 +734,13 @@ private:
         if (r.defense<=0) {
             r.control=Contested;
             r.defense=60;
-            notice="FRONTTURM HALTEN  GEGENANGRIFF KOMMT";
+            notice=i18n::tr("FRONTTURM HALTEN  GEGENANGRIFF KOMMT");
         }
         if (r.defense>30 && r.defense-dt<=30) raid(i,tower->id,2+threat()/2);
         r.defense-=dt;
         if (r.defense<=0) {
             hold(i,true);
-            notice="GEBIET GESICHERT  ERZ ERHALTEN";
+            notice=i18n::tr("GEBIET GESICHERT  ERZ ERHALTEN");
         }
     }
 };

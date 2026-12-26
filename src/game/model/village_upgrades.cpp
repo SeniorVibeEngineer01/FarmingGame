@@ -1,4 +1,5 @@
 #include "village_upgrades.h"
+#include "game/i18n/language.h"
 
 namespace {
 constexpr int heroPrice=55, guardPrice=30;
@@ -56,15 +57,15 @@ int VillageUpgrades::price(Target t) const {
 
 std::string VillageUpgrades::name(Target t) const {
     const int i=t.slot;
-    if (t.tab==Squad) return i ? VillageRoster::home[i-1].name : "BLUMENHELD";
+    if (t.tab==Squad) return i ? i18n::tr(VillageRoster::home[i-1].name) : i18n::tr("BLUMENHELD");
     if (t.tab==Trade) {
         constexpr std::array names{"KORNHAENDLER","HOLZHAENDLER","WERKZEUGHAENDLER"};
-        return i%2 ? names[i/2] : VillageTrade::contracts[i/2].destination;
+        return i%2 ? i18n::tr(names[i/2]) : i18n::tr(VillageTrade::contracts[i/2].destination);
     }
     const auto site=sites[i];
-    if (site.kind==C::BuilderHut) return "BAUHUETTE "+std::to_string(site.number+1);
-    if (site.kind==C::Wall) return "MAUER "+std::to_string(site.number+1);
-    std::string label=buildingNames[site.kind];
+    if (site.kind==C::BuilderHut) return i18n::tr("BAUHUETTE ")+std::to_string(site.number+1);
+    if (site.kind==C::Wall) return i18n::tr("MAUER ")+std::to_string(site.number+1);
+    std::string label=i18n::tr(buildingNames[site.kind]);
     if (site.kind==C::Mine || site.kind==C::Tower) label+=" "+std::to_string(1+site.number);
     return label;
 }
@@ -80,39 +81,40 @@ std::string VillageUpgrades::effect(Target t) const {
     };
     if (t.tab==Squad) {
         const int life=i ? allies[i-1].maxHealth : battle.playerHealthLimit();
-        return change(life,2)+" LP   "+change(rank,1)+" SCHADEN   "+
-               progression(BuildingLevels::towerProtection)+" TURMSCHUTZ";
+        return change(life,2)+i18n::tr(" LP   ")+change(rank,1)+i18n::tr(" SCHADEN   ")+
+               progression(BuildingLevels::towerProtection)+i18n::tr(" TURMSCHUTZ");
     }
     if (t.tab==Trade) {
-        if (i%2) return change(100+(rank-1)*20,20)+"% REISETEMPO";
-        return change(stocks.trade().yield(i/2),1)+" "+VillageTrade::contracts[i/2].goods+" JE FAHRT";
+        if (i%2) return change(100+(rank-1)*20,20)+i18n::tr("% REISETEMPO");
+        const int load=stocks.trade().yield(i/2);
+        return change(load,1)+" "+i18n::tr(VillageTrade::contracts[i/2].goodsName(load+1))+i18n::tr(" JE FAHRT");
     }
     const auto site=sites[i];
     switch (site.kind) {
-        case C::BuilderHut: return change(100+10*(rank-1),10)+"% REPARATURTEMPO";
-        case C::Hall: return "+"+change(rank-1,1)+" ERZ FUER ALLE MINEN";
-        case C::Depot: return progression([](int v){return SkeletonEncounter::Fighter::structureHealth(C::Depot,v);})+" LP   ERZANNAHME";
-        case C::Workshop: return progression(BuildingLevels::discount)+" ERZ RABATT AUF ERSATZ";
-        case C::Wall: return change(battle.wall(site.number).maxHealth(),4)+" LP";
-        case C::Mine: return change(stocks.deliveryYield(stocks.mineLine(0,site.number)),2)+" ERZ JE LADUNG";
-        default: return "MAX. "+progression(BuildingLevels::damage)+" SCHADEN   "+
-                        progression(BuildingLevels::cooldownMs)+" MS";
+        case C::BuilderHut: return change(100+10*(rank-1),10)+i18n::tr("% REPARATURTEMPO");
+        case C::Hall: return "+"+change(rank-1,1)+i18n::tr(" ERZ FUER ALLE MINEN");
+        case C::Depot: return progression([](int v){return SkeletonEncounter::Fighter::structureHealth(C::Depot,v);})+i18n::tr(" LP   ERZANNAHME");
+        case C::Workshop: return progression(BuildingLevels::discount)+i18n::tr(" ERZ RABATT AUF ERSATZ");
+        case C::Wall: return change(battle.wall(site.number).maxHealth(),4)+i18n::tr(" LP");
+        case C::Mine: return change(stocks.deliveryYield(stocks.mineLine(0,site.number)),2)+i18n::tr(" ERZ JE LADUNG");
+        default: return i18n::tr("MAX. ")+progression(BuildingLevels::damage)+i18n::tr(" SCHADEN   ")+
+                        progression(BuildingLevels::cooldownMs)+i18n::tr(" MS");
     }
 }
 
 std::string VillageUpgrades::blocked(Target t) const {
     const int rank=level(t);
-    if (!rank) return "NICHT VERFUEGBAR";
-    if (rank>=maximum(t)) return "HOECHSTSTUFE";
-    if (t.tab==Squad && t.slot && allies[t.slot-1].health<=0) return "ERST IN KASERNE ERSETZEN";
+    if (!rank) return i18n::tr("NICHT VERFUEGBAR");
+    if (rank>=maximum(t)) return i18n::tr("HOECHSTSTUFE");
+    if (t.tab==Squad && t.slot && allies[t.slot-1].health<=0) return i18n::tr("ERST IN KASERNE ERSETZEN");
     if (t.tab==Trade) {
         const auto& trade=stocks.trade();
-        if (!trade.merchant(t.slot/2).length) return "KEIN LANDWEG";
-        if (!trade.unlocked(t.slot/2)) return std::string("AB ")+VillageTrade::names[t.slot/2]+" IM HANDEL";
+        if (!trade.merchant(t.slot/2).length) return i18n::tr("KEIN LANDWEG");
+        if (!trade.unlocked(t.slot/2)) return std::string(i18n::tr("AB "))+i18n::tr(VillageTrade::names[t.slot/2])+i18n::tr(" IM HANDEL");
     }
-    if (t.tab==Village && kind(t.slot)==C::Tower && !health(t).first) return "ERST REPARIEREN";
+    if (t.tab==Village && kind(t.slot)==C::Tower && !health(t).first) return i18n::tr("ERST REPARIEREN");
     if (t.tab==Village && kind(t.slot)==C::Mine && stocks.trackProgress(stocks.mineLine(0,sites[t.slot].number))<1)
-        return "GLEIS NOCH IM BAU";
+        return i18n::tr("GLEIS NOCH IM BAU");
     return {};
 }
 

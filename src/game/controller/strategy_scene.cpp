@@ -1,4 +1,5 @@
 #include "strategy_scene.h"
+#include "game/i18n/language.h"
 #include "map_camera.h"
 
 namespace {
@@ -34,7 +35,7 @@ StrategyScene::StrategyScene(SDL_Renderer* r)
 StrategyScene::~StrategyScene() { save(); }
 
 void StrategyScene::save() {
-    if (!game.save(savePath)) game.notice="SPIELSTAND KONNTE NICHT GESPEICHERT WERDEN";
+    if (!game.save(savePath)) game.notice=i18n::tr("SPIELSTAND KONNTE NICHT GESPEICHERT WERDEN");
 }
 
 void StrategyScene::center(Point tile) {
@@ -67,47 +68,47 @@ void StrategyScene::panel() {
         buttons.push_back({{x,y,w,29},std::move(label),action,active});
         x+=w+5;
     };
-    add(Map,mapOpen?"SCHLACHT":"KARTE",mapOpen);
-    add(Home,"HEIMAT");
+    add(Map,mapOpen?i18n::tr("SCHLACHT"):i18n::tr("KARTE"),mapOpen);
+    add(Home,i18n::tr("HEIMAT"));
     if (mapOpen) {
-        add(FocusRegion,"ZUM GEBIET");
-        add(Dispatch,"EXPEDITION");
+        add(FocusRegion,i18n::tr("ZUM GEBIET"));
+        add(Dispatch,i18n::tr("EXPEDITION"));
         return;
     }
-    add(Group,"GRUPPE",groupMode);
-    add(Skill,"FAEHIGKEIT",targetingSkill);
+    add(Group,i18n::tr("GRUPPE"),groupMode);
+    add(Skill,i18n::tr("FAEHIGKEIT"),targetingSkill);
     const auto* first=selection.empty()? nullptr : game.find(selection.front());
     const bool worker=std::any_of(selection.begin(),selection.end(),[&](int id){
         const auto* e=game.find(id); return e && e->kind==Campaign::Worker;
     });
     if (worker) {
-        add(BuildMine,"MINE 25",placement==Campaign::Mine);
-        add(BuildTower,"TURM 45",placement==Campaign::Tower);
-        add(BuildDepot,"LAGER 20",placement==Campaign::Depot);
-        add(BuildWorkshop,"KASERNE 40",placement==Campaign::Workshop);
+        add(BuildMine,i18n::tr("MINE 25"),placement==Campaign::Mine);
+        add(BuildTower,i18n::tr("TURM 45"),placement==Campaign::Tower);
+        add(BuildDepot,i18n::tr("LAGER 20"),placement==Campaign::Depot);
+        add(BuildWorkshop,i18n::tr("KASERNE 40"),placement==Campaign::Workshop);
     } else if (first && first->kind==Campaign::Hall) {
-        add(NewWorker,"ARBEITER 15");
-        if (!game.find(Campaign::heroId)) add(RecallHero,"HELD 30");
-        add(Upgrade,"AUSBAU "+std::to_string(game.tier*60));
+        add(NewWorker,i18n::tr("ARBEITER 15"));
+        if (!game.find(Campaign::heroId)) add(RecallHero,i18n::tr("HELD 30"));
+        add(Upgrade,i18n::tr("AUSBAU ")+std::to_string(game.tier*60));
     } else if (first && first->kind==Campaign::Workshop) {
-        add(NewBlade,"KLINGE 30");
-        add(NewShield,"SCHILD 30");
-        add(NewSpark,"FUNKEN 30");
-        add(NewScout,"KUNDSCHAFTER 30");
-        add(NewBee,"BIENE 30");
-        add(NewDragonfly,"LIBELLE 30");
+        add(NewBlade,i18n::tr("KLINGE 30"));
+        add(NewShield,i18n::tr("SCHILD 30"));
+        add(NewSpark,i18n::tr("FUNKEN 30"));
+        add(NewScout,i18n::tr("KUNDSCHAFTER 30"));
+        add(NewBee,i18n::tr("BIENE 30"));
+        add(NewDragonfly,i18n::tr("LIBELLE 30"));
     } else if (first && first->kind==Campaign::Tower) {
-        add(SlowTower,"BREMSEN 25");
-        add(HeavyTower,"WUCHT 25");
+        add(SlowTower,i18n::tr("BREMSEN 25"));
+        add(HeavyTower,i18n::tr("WUCHT 25"));
     }
-    add(Save,"SPEICHERN");
+    add(Save,i18n::tr("SPEICHERN"));
     if (game.find(Campaign::heroId) && !game.reserved(Campaign::heroId))
-        add(100+Campaign::heroId,"HAUPTHELD",!selection.empty() && selection.front()==Campaign::heroId);
+        add(100+Campaign::heroId,i18n::tr("HAUPTHELD"),!selection.empty() && selection.front()==Campaign::heroId);
     std::array<bool,Campaign::Dragonfly+1> shown{};
     for (const auto& e:game.entities) {
         if (e.enemy || e.id==Campaign::heroId || !Campaign::fighter(e.kind) || game.reserved(e.id) || shown[e.kind]) continue;
         shown[e.kind]=true;
-        add(100+e.id,names[e.kind],!selection.empty() && selection.front()==e.id);
+        add(100+e.id,i18n::tr(names[e.kind]),!selection.empty() && selection.front()==e.id);
     }
 }
 
@@ -117,7 +118,7 @@ void StrategyScene::command(int action) {
         case Home: mapOpen=false; center({24,24}); selection={1}; placement.reset(); break;
         case Group: groupMode=!groupMode; placement.reset(); break;
         case Skill: targetingSkill=!targetingSkill; placement.reset(); break;
-        case Save: game.notice="SPIELSTAND GESPEICHERT"; save(); break;
+        case Save: game.notice=i18n::tr("SPIELSTAND GESPEICHERT"); save(); break;
         case BuildMine: placement=Campaign::Mine; break;
         case BuildTower: placement=Campaign::Tower; break;
         case BuildDepot: placement=Campaign::Depot; break;
@@ -384,12 +385,12 @@ void StrategyScene::drawUnit(const Campaign::Entity& e,SDL_FPoint p) {
             rect(bounds.x,top,bounds.w*e.progress/100,4*s,gold);
         }
         if (e.upgrade) rect(p.x+7*s,p.y-18*s,4*s,4*s,e.upgrade==1?friendly:gold);
-        if (s>=0.58f) text.drawText(bounds.x,p.y+10*s,names[e.kind],true,ink,3);
+        if (s>=0.58f) text.drawText(bounds.x,p.y+10*s,i18n::tr(names[e.kind]),true,ink,3);
     } else {
         if (e.cargo) rect(p.x-11*s,p.y-18*s,5*s,6*s,gold);
     }
     if (e.kind==Campaign::DarkMarshal && s>=0.58f)
-        text.drawText(bounds.x,p.y+10*s,names[e.kind],true,ink,3);
+        text.drawText(bounds.x,p.y+10*s,i18n::tr(names[e.kind]),true,ink,3);
     using StrategySprites::HealthTone;
     const auto tone=mainHero ? HealthTone::Gold : e.enemy ? HealthTone::Hostile : HealthTone::Friendly;
     spriteAtlas.drawHealth(renderer,{p.x,bounds.y-3*s},s,e.hp,Campaign::maxHealth(e.kind),tone);
@@ -405,7 +406,7 @@ SDL_FRect StrategyScene::regionCard(int region) const {
 
 void StrategyScene::drawMap() {
     rect(0,0,width,height,{20,32,42,255});
-    text.drawText(16,91,"FRONTKARTE   GEBIET AUSWAEHLEN",false);
+    text.drawText(16,91,i18n::tr("FRONTKARTE   GEBIET AUSWAEHLEN"),false);
     const auto home=regionCard(0);
     rect(home.x-75,home.y+home.h/2-2,home.w+150,4,{72,100,100,255});
     rect(home.x+home.w/2-2,home.y-55,4,home.h+110,{72,100,100,255});
@@ -415,20 +416,20 @@ void StrategyScene::drawMap() {
         const auto color=r.control==Campaign::Owned?friendly:r.control==Campaign::Contested?gold:hostile;
         rect(card.x,card.y,card.w,card.h,i==selectedRegion?SDL_Color{61,76,85,255}:ink);
         rect(card.x,card.y,card.w,3,color);
-        text.drawText(card.x+7,card.y+11,r.name,false);
+        text.drawText(card.x+7,card.y+11,i18n::tr(r.name),false);
         text.setScale(1);
-        text.drawText(card.x+7,card.y+29,r.control==Campaign::Owned?"GESICHERT":r.control==Campaign::Contested?
-                      "UMKAEMPFT":r.explored?"FEINDLICH":"UNERKUNDET",false);
-        if (r.defense>0) text.drawText(card.x+7,card.y+43,std::to_string(static_cast<int>(std::ceil(r.defense)))+" S HALTEN",false);
+        text.drawText(card.x+7,card.y+29,r.control==Campaign::Owned?i18n::tr("GESICHERT"):r.control==Campaign::Contested?
+                      i18n::tr("UMKAEMPFT"):r.explored?i18n::tr("FEINDLICH"):i18n::tr("UNERKUNDET"),false);
+        if (r.defense>0) text.drawText(card.x+7,card.y+43,i18n::format("{0} S HALTEN",{std::to_string(static_cast<int>(std::ceil(r.defense)))}),false);
         text.setScale(2);
     }
-    std::string info="EXPEDITION  STUFE 3  3 SIEGE  60 ERZ";
+    std::string info=i18n::tr("EXPEDITION  STUFE 3  3 SIEGE  60 ERZ");
     if (game.expedition.finish) {
-        info=std::string("UNTERWEGS   ")+game.regions[game.expedition.region].name
-            +"   "+std::to_string(std::max<std::time_t>(0,game.expedition.finish-std::time(nullptr)))+" S";
+        info=std::string(i18n::tr("UNTERWEGS   "))+i18n::tr(game.regions[game.expedition.region].name)
+            +"   "+std::to_string(std::max<std::time_t>(0,game.expedition.finish-std::time(nullptr)))+i18n::tr(" S");
     } else if (selectedRegion && game.tier==3 && game.victories>=3) {
         const auto* unit=game.expeditionFighter(selection);
-        info="ERFOLGSCHANCE "+std::to_string(game.expeditionChance(selectedRegion,unit))+" PROZENT  20 MIN";
+        info=i18n::tr("ERFOLGSCHANCE ")+std::to_string(game.expeditionChance(selectedRegion,unit))+i18n::tr(" PROZENT  20 MIN");
     }
     text.drawText(16,height-70,info,false);
 }
@@ -492,14 +493,14 @@ void StrategyScene::render(double) {
 
     rect(0,0,width,59,ink);
     text.setColor(gold);
-    text.drawText(13,10,"GRENZLANDE",false);
+    text.drawText(13,10,i18n::tr("GRENZLANDE"),false);
     text.setColor(paper);
-    text.drawText(13,29,"ERZ "+std::to_string(game.ore)+"   RATHAUS "+std::to_string(game.tier)
-                  +"   SIEGE "+std::to_string(game.victories),false);
+    text.drawText(13,29,i18n::tr("ERZ ")+std::to_string(game.ore)+i18n::tr("   RATHAUS ")+std::to_string(game.tier)
+                  +i18n::tr("   SIEGE ")+std::to_string(game.victories),false);
     const auto* first=selection.empty()?nullptr:game.find(selection.front());
     if (!mapOpen && first && width>=460)
-        text.drawText(width*0.56f,29,std::string(first->id==Campaign::heroId ? "HAUPTHELD" : names[first->kind])+"   I "+std::to_string(selection.size()),false);
-    text.drawText(13,62,placement?"BAUPLATZ ANTIPPEN":targetingSkill?"ZIEL FUER FAEHIGKEIT WAHLEN":game.notice,true,ink,4);
+        text.drawText(width*0.56f,29,std::string(first->id==Campaign::heroId ? i18n::tr("HAUPTHELD") : i18n::tr(names[first->kind]))+"   I "+std::to_string(selection.size()),false);
+    text.drawText(13,62,placement?i18n::tr("BAUPLATZ ANTIPPEN"):targetingSkill?i18n::tr("ZIEL FUER FAEHIGKEIT WAHLEN"):game.notice,true,ink,4);
     panel();
     for (const auto& button:buttons) {
         rect(button.rect.x,button.rect.y,button.rect.w,button.rect.h,button.active?SDL_Color{62,111,101,255}:ink);

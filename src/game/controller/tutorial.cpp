@@ -1,4 +1,5 @@
 #include "tutorial.h"
+#include "game/i18n/language.h"
 #include "game/view/upgrade_menu.h"
 #include "game/view/world_renderer.h"
 #include <limits>
@@ -43,50 +44,50 @@ Tutorial::Tutorial(SDL_Renderer* r, const WorldModel& world, Camera start, const
     std::string cameraKeys;
     for (auto code:settings.camera) cameraKeys+=GameSettings::keyName(code);
     lessons=std::to_array<Lesson>({
-        {"Deine Weltkarte", "Klicke auf die Karte, um ein Gebiet zu betreten.",
-         "Diese Tour zeigt ein Beispieldorf. Dein Spielstand bleibt unberuehrt."},
-        {"Drei Doerfer", "Gruen zeigt deine Leute, Rot die Gegner und Gold anrueckende Angreifer.",
-         "Klicke in der Uebersicht auf HEIMAT, um ins Dorf zu zoomen."},
-        {"Dein Rathaus", "Bewege die Kamera mit "+cameraKeys+" und zoome mit dem Mausrad.",
-         "Die gruene Fahne bringt dich jederzeit zurueck zum Rathaus."},
-        {"Das Dorfmenue", "Hier findest du Kaserne, Bau, Dorf und Handel.",
-         "UEBERSICHT oder "+key(GameSettings::Map)+" zeigt alle drei Doerfer. WELTKARTE bringt dich zurueck."},
-        {"Der Blumenheld", "Mit den Pfeiltasten laeufst du, mit der Leertaste springst du.",
-         "Im Wasser schwimmst du. Nutze Treppen, um Hoehen zu wechseln."},
-        {"Truppen befehligen", "Klicke auf eine Figur. Ist sie verdeckt, klicke auf das Auge.",
-         "Ziehe einen Rahmen um mehrere. Ein Bodenklick bewegt die Gruppe mit den Ringen."},
-        {"Erz aus der Mine", "Oben siehst du deinen Vorrat und darunter das Erz pro Sekunde.",
-         "Davon bezahlst du Gebaeude, Verstaerkung und Ausbauten."},
-        {"Bis ins Erzlager", "Neue Minen bekommen ein Gleis zum Lager und eine eigene Lore.",
-         "An Weichen warten die Loren aufeinander. Dein Ertrag bleibt gleich."},
-        {"Gebaeude ausbauen", "Fahre mit der Maus aufs Lager. INFO zeigt Details, UPGRADE baut es aus.",
-         "DORF oder "+key(GameSettings::Village)+" zeigt Leben und Stufen aller Gebaeude. Das Limit ist 20."},
-        {"Die Kaserne", "Oeffne mit "+key(GameSettings::Barracks)+" die Kaserne. Waehle eine Figur und dann AUFWERTEN.",
-         "Die hoechste Stufe ist 3. Gefallene Truppen ersetzt du mit Erz."},
-        {"Platz zum Bauen", "Oeffne BAUEN mit "+key(GameSettings::Build)+". Waehle ein Gebaeude und dann einen freien Platz.",
-         "Halte Gleise, Handelswege und Treppen frei."},
-        {"Die Bauhuette", "Mit der Huette kommen zwei Bauarbeiter ins Dorf.",
-         "Waehle einen aus und schicke ihn wie eine Truppe zu seinem Einsatzort."},
-        {"Nachtschicht", "Steht ein Baum im Weg, klicke mit dem Bauarbeiter auf den Stamm.",
-         "Nachts leuchtet seine Lampe. Nach drei Hieben bekommst du Holz."},
-        {"Verteidigung", "Tuerme feuern selbst. Mauern halten Angreifer auf.",
-         "Waehle einen Bauarbeiter und klicke zur Reparatur auf Rathaus, Mauer oder Turm."},
-        {"Auf zur Muehle", "Der Haendler tauscht 6 Erz gegen 4 Korn. 30 Erz behaelt dein Dorf in Reserve.",
-         "Unter HANDEL oder mit "+key(GameSettings::Trade)+" kannst du ihm folgen und Routen pausieren."},
-        {"Vom Hof zum Markt", "Sobald du 8 Korn und 35 Erz hast, waehle unten AUSBAU MARKT.",
-         "Dadurch oeffnet sich der Weg zum Saegewerk."},
-        {"Angriff auf den Turm", "Waehle deine Truppen und klicke den feindlichen Turm an.",
-         "Steht jemand davor, gib den Angriffsbefehl per Rechtsklick."},
-        {"Der dunkle Marschall", "Die violette Fahne fuehrt zum Marschall. Seine Kaserne ersetzt gefallene Wachen.",
-         "Zerstoere sein Erzlager, um den Nachschub zu stoppen."},
-        {"Brummfels", "Die orange Fahne fuehrt zu Brummfels. Geh auf Abstand, wenn er den Fuss hebt.",
-         "Besiegte Anfuehrer kehren nicht zurueck."},
-        {"Die letzte Schlacht", "Faellt dein Rathaus, entscheidet die Lage ueber das Schicksal des Helden.",
-         "NEU BEGINNEN sichert den alten Stand und startet nur dieses Gebiet neu."},
-        {"Der vierte Schlag", "Im Dorfmenue schaltest du die Geschichte ein und aus.",
-         "Klicke aufs Buch oder druecke Enter. Die erste Spur liegt am Rathaus."},
-        {"Du bist bereit", "FERTIG bringt dich zurueck. Waehle auf der Weltkarte ein Gebiet.",
-         "Mit DORFMENUE und WELTKARTE verlaesst du das Dorf wieder."}
+        {i18n::tr("Deine Weltkarte"), i18n::tr("Klicke auf die Karte, um ein Gebiet zu betreten."),
+         i18n::tr("Diese Tour zeigt ein Beispieldorf. Dein Spielstand bleibt unberuehrt.")},
+        {i18n::tr("Drei Doerfer"), i18n::tr("Gruen zeigt deine Leute, Rot die Gegner und Gold anrueckende Angreifer."),
+         i18n::tr("Klicke in der Uebersicht auf HEIMAT, um ins Dorf zu zoomen.")},
+        {i18n::tr("Dein Rathaus"), i18n::format("Bewege die Kamera mit {0} und zoome mit dem Mausrad.",{cameraKeys}),
+         i18n::tr("Die gruene Fahne bringt dich jederzeit zurueck zum Rathaus.")},
+        {i18n::tr("Das Dorfmenue"), i18n::tr("Hier findest du Kaserne, Bau, Dorf und Handel."),
+         i18n::format("UEBERSICHT oder {0} zeigt alle drei Doerfer. WELTKARTE bringt dich zurueck.",{key(GameSettings::Map)})},
+        {i18n::tr("Der Blumenheld"), i18n::tr("Mit den Pfeiltasten laeufst du, mit der Leertaste springst du."),
+         i18n::tr("Im Wasser schwimmst du. Nutze Treppen, um Hoehen zu wechseln.")},
+        {i18n::tr("Truppen befehligen"), i18n::tr("Klicke auf eine Figur. Ist sie verdeckt, klicke auf das Auge."),
+         i18n::tr("Ziehe einen Rahmen um mehrere. Ein Bodenklick bewegt die Gruppe mit den Ringen.")},
+        {i18n::tr("Erz aus der Mine"), i18n::tr("Oben siehst du deinen Vorrat und darunter das Erz pro Sekunde."),
+         i18n::tr("Davon bezahlst du Gebaeude, Verstaerkung und Ausbauten.")},
+        {i18n::tr("Bis ins Erzlager"), i18n::tr("Neue Minen bekommen ein Gleis zum Lager und eine eigene Lore."),
+         i18n::tr("An Weichen warten die Loren aufeinander. Dein Ertrag bleibt gleich.")},
+        {i18n::tr("Gebaeude ausbauen"), i18n::tr("Fahre mit der Maus aufs Lager. INFO zeigt Details, AUSBAU baut es aus."),
+         i18n::format("DORF oder {0} zeigt Leben und Stufen aller Gebaeude. Das Limit ist 20.",{key(GameSettings::Village)})},
+        {i18n::tr("Die Kaserne"), i18n::format("Oeffne mit {0} die Kaserne. Waehle eine Figur und dann AUFWERTEN.",{key(GameSettings::Barracks)}),
+         i18n::tr("Die hoechste Stufe ist 3. Gefallene Truppen ersetzt du mit Erz.")},
+        {i18n::tr("Platz zum Bauen"), i18n::format("Oeffne BAUEN mit {0}. Waehle ein Gebaeude und dann einen freien Platz.",{key(GameSettings::Build)}),
+         i18n::tr("Halte Gleise, Handelswege und Treppen frei.")},
+        {i18n::tr("Die Bauhuette"), i18n::tr("Mit der Huette kommen zwei Bauarbeiter ins Dorf."),
+         i18n::tr("Waehle einen aus und schicke ihn wie eine Truppe zu seinem Einsatzort.")},
+        {i18n::tr("Nachtschicht"), i18n::tr("Steht ein Baum im Weg, klicke mit dem Bauarbeiter auf den Stamm."),
+         i18n::tr("Nachts leuchtet seine Lampe. Nach drei Hieben bekommst du Holz.")},
+        {i18n::tr("Verteidigung"), i18n::tr("Tuerme feuern selbst. Mauern halten Angreifer auf."),
+         i18n::tr("Waehle einen Bauarbeiter und klicke zur Reparatur auf Rathaus, Mauer oder Turm.")},
+        {i18n::tr("Auf zur Muehle"), i18n::tr("Der Haendler tauscht 6 Erz gegen 4 Korn. 30 Erz behaelt dein Dorf in Reserve."),
+         i18n::format("Unter HANDEL oder mit {0} kannst du ihm folgen und Routen pausieren.",{key(GameSettings::Trade)})},
+        {i18n::tr("Vom Hof zum Markt"), i18n::tr("Sobald du 8 Korn und 35 Erz hast, waehle unten AUSBAU MARKT."),
+         i18n::tr("Dadurch oeffnet sich der Weg zum Saegewerk.")},
+        {i18n::tr("Angriff auf den Turm"), i18n::tr("Waehle deine Truppen und klicke den feindlichen Turm an."),
+         i18n::tr("Steht jemand davor, gib den Angriffsbefehl per Rechtsklick.")},
+        {i18n::tr("Der dunkle Marschall"), i18n::tr("Die violette Fahne fuehrt zum Marschall. Seine Kaserne ersetzt gefallene Wachen."),
+         i18n::tr("Zerstoere sein Erzlager, um den Nachschub zu stoppen.")},
+        {i18n::tr("Brummfels"), i18n::tr("Die orange Fahne fuehrt zu Brummfels. Geh auf Abstand, wenn er den Fuss hebt."),
+         i18n::tr("Besiegte Anfuehrer kehren nicht zurueck.")},
+        {i18n::tr("Die letzte Schlacht"), i18n::tr("Faellt dein Rathaus, entscheidet die Lage ueber das Schicksal des Helden."),
+         i18n::tr("NEU BEGINNEN sichert den alten Stand und startet nur dieses Gebiet neu.")},
+        {i18n::tr("Der vierte Schlag"), i18n::tr("Im Dorfmenue schaltest du die Geschichte ein und aus."),
+         i18n::tr("Klicke aufs Buch oder druecke Enter. Die erste Spur liegt am Rathaus.")},
+        {i18n::tr("Du bist bereit"), i18n::tr("FERTIG bringt dich zurueck. Waehle auf der Weltkarte ein Gebiet."),
+         i18n::tr("Mit DORFMENUE und WELTKARTE verlaesst du das Dorf wieder.")}
     });
     prepareWorksite();
     village.loadStoryArt();
@@ -532,8 +533,8 @@ void Tutorial::drawCard(const Layout& ui) {
         text.drawText(x,y,line,false);
         y+=9*s;
     }
-    const char* labels[]{"ZURUECK",stop==Ready ? "VON VORN" : paused ? "AUTO" : "PAUSE",
-                         stop==Ready ? "FERTIG" : stop==Map ? "ZUM GEBIET" : "WEITER"};
+    const char* labels[]{i18n::tr("ZURUECK"),stop==Ready ? i18n::tr("VON VORN") : paused ? i18n::tr("AUTO") : i18n::tr("PAUSE"),
+                         stop==Ready ? i18n::tr("FERTIG") : stop==Map ? i18n::tr("ZUM GEBIET") : i18n::tr("WEITER")};
     for (const auto action : {Back,Play,Next}) {
         const auto rect=ui.buttons[action];
         const bool disabled=stop==Map && action==Back;

@@ -1,4 +1,5 @@
 #include "world_scene.h"
+#include "game/i18n/language.h"
 #include "map_camera.h"
 #include "scene_factory.h"
 #include "tutorial.h"
@@ -61,14 +62,14 @@ WorldScene::WorldScene(SDL_Renderer* r, SceneManager& sm)
         scan(sm.villageDirectory);
         if (sm.chronicle!=SceneManager::Disabled) scan(sm.villageDirectory/"story");
     }
-    ui.addButton("ZUM DORF", [this] {
+    ui.addButton(i18n::tr("ZUM DORF"), [this] {
         if (last) visit(*last);
         else openRegion({MAP_WIDTH/2,MAP_HEIGHT/2});
     });
-    ui.addButton("TUTORIAL", [this] {
+    ui.addButton(i18n::tr("TUTORIAL"), [this] {
         tutorial=std::make_unique<Tutorial>(renderer,worldModel,camera,sceneManager.settings);
     });
-    if (sm.menuEnabled) ui.addButton("MENUE",[this] { sceneManager.menuRequested=true; });
+    if (sm.menuEnabled) ui.addButton(i18n::tr("MENUE"),[this] { sceneManager.menuRequested=true; });
 }
 
 WorldScene::~WorldScene() = default;
@@ -224,17 +225,17 @@ void WorldScene::renderMap(double fps) {
         }
     }
     Text label(w>=550?2:1,{255,226,154,255},1,renderer);
-    label.drawText(20,20,"WELTKARTE   /   "+std::to_string(regions.size())+(regions.size()==1?" GEBIET":" GEBIETE"),true,{22,28,47,238},10);
+    label.drawText(20,20,i18n::tr("WELTKARTE   /   ")+std::to_string(regions.size())+(regions.size()==1?i18n::tr(" GEBIET"):i18n::tr(" GEBIETE")),true,{22,28,47,238},10);
     label.setColor({238,246,221,255});
-    label.drawText(20,50,regions.empty() ? "FELD WAEHLEN UND LAGE ANSEHEN" :
-        "HAUS BESUCHEN ODER NEUES FELD WAEHLEN",true,{22,28,47,218},10);
+    label.drawText(20,50,regions.empty() ? i18n::tr("FELD WAEHLEN UND LAGE ANSEHEN") :
+        i18n::tr("HAUS BESUCHEN ODER NEUES FELD WAEHLEN"),true,{22,28,47,218},10);
     if (sceneManager.chronicle==SceneManager::Following) {
         label.setColor({119,228,190,255});
-        label.drawText(20,80,"DER VIERTE SCHLAG   /   BUCH IM DORF OEFFNEN",true,{22,28,47,218},10);
+        label.drawText(20,80,i18n::tr("DER VIERTE SCHLAG   /   BUCH IM DORF OEFFNEN"),true,{22,28,47,218},10);
     }
     if (alerts) {
         label.setColor({255,204,101,255});
-        label.drawText(20,h-30,"PFEIL  ANGRIFF     !  RATHAUS GEFALLEN",true,{22,28,47,238},10);
+        label.drawText(20,h-30,i18n::tr("PFEIL  ANGRIFF     !  RATHAUS GEFALLEN"),true,{22,28,47,238},10);
     }
     ui.render(fps,std::max(550,w-115));
 }

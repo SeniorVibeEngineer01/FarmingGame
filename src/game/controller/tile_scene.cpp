@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 #include "map_camera.h"
 #include "story_memory.h"
 #include "scene_factory.h"
@@ -29,9 +30,9 @@ TileScene::TileScene(SDL_Renderer* r, SceneManager& sm, const Selection &selecti
 {
     region=selection;
     tileRenderer.setQuality(sm.settings.quality);
-    mapUI.addButton("HEIMAT", [this] { leaveOverview(); focusVillage(0); });
-    endingUI.addButton("NEU BEGINNEN", [this] { restartRegion(); });
-    endingUI.addButton("WELT", [this] { returnToWorld(); });
+    mapUI.addButton(i18n::tr("HEIMAT"), [this] { leaveOverview(); focusVillage(0); });
+    endingUI.addButton(i18n::tr("NEU BEGINNEN"), [this] { restartRegion(); });
+    endingUI.addButton(i18n::tr("WELT"), [this] { returnToWorld(); });
     player = std::make_unique<Player>(renderer, &tileModel);
     if (!prepared) populateVillage();
 }
@@ -60,7 +61,7 @@ void TileScene::populateVillage() {
         villageSave.clear();
         SDL_Log("No connected site for the three villages");
         // Without a village there is no drop-down to return to the world.
-        ui.addButton("ZURUECK", [this] { returnToWorld(); });
+        ui.addButton(i18n::tr("ZURUECK"), [this] { returnToWorld(); });
         bases={};
     } else {
         heroSpawn=player->getFootPosition();
@@ -447,7 +448,7 @@ void TileScene::handleWorldClick(SDL_FPoint screen, Click source, bool additive)
             if (!additive) selected={*own};
             else if (!selected.erase(*own)) selected.insert(*own);
             if (*own>=firstBuilder() && selected.contains(*own))
-                showRepairNotice("KLICKE AUF BODEN, BAUM ODER BESCHAEDIGTES GEBAEUDE");
+                showRepairNotice(i18n::tr("KLICKE AUF BODEN, BAUM ODER BESCHAEDIGTES GEBAEUDE"));
             return;
         }
     }
@@ -464,7 +465,7 @@ void TileScene::orderGroup(std::optional<std::size_t> enemy, SDL_FPoint point) {
     const int count=static_cast<int>(std::distance(begin,end));
     if (builderSelected()) {
         noticeTime=0;
-        if (!count) showRepairNotice("BAUARBEITER KOENNEN NICHT ANGREIFEN");
+        if (!count) showRepairNotice(i18n::tr("BAUARBEITER KOENNEN NICHT ANGREIFEN"));
     }
     if (!count) return;
     const int columns=static_cast<int>(std::ceil(std::sqrt(count)));
@@ -482,7 +483,7 @@ void TileScene::orderGroup(std::optional<std::size_t> enemy, SDL_FPoint point) {
                 auto& worker=builders[i-firstBuilder()];
                 const bool offset=destination->x!=point.x || destination->y!=point.y;
                 if (!worker.moveTo(*destination,tileModel) && !(offset && worker.moveTo(point,tileModel)))
-                    showRepairNotice("KEIN FREIER LANDWEG");
+                    showRepairNotice(i18n::tr("KEIN FREIER LANDWEG"));
                 ++slot;
                 continue;
             }

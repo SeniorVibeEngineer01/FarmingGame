@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 #include "map_camera.h"
 #include "scene_factory.h"
 #include "game/view/defeat_shot.h"
@@ -14,11 +15,11 @@ void centered(Text& text,float x,float y,const std::string& line) {
 }
 
 std::string status(const SkeletonEncounter& battle) {
-    const auto seconds=[](float time) { return std::to_string(int(std::ceil(time)))+" S"; };
-    if (battle.downTime()>0) return "HELD KEHRT IN "+seconds(battle.downTime())+" ZURUECK";
-    if (const int count=battle.raiders()) return "ANGRIFF   /   "+std::to_string(count)+" FEINDE UNTERWEGS";
-    if (const int base=battle.approaching()) return std::string(names[base])+" GREIFT IN "+seconds(battle.nextRaid())+" AN";
-    return "KEIN ANGRIFF IN SICHT";
+    const auto seconds=[](float time) { return std::to_string(int(std::ceil(time)))+i18n::tr(" S"); };
+    if (battle.downTime()>0) return i18n::format("HELD KEHRT IN {0} ZURUECK",{seconds(battle.downTime())});
+    if (const int count=battle.raiders()) return i18n::format("ANGRIFF   /   {0} FEINDE UNTERWEGS",{std::to_string(count)});
+    if (const int base=battle.approaching()) return i18n::format("{0} GREIFT IN {1} AN",{i18n::tr(names[base]),seconds(battle.nextRaid())});
+    return i18n::tr("KEIN ANGRIFF IN SICHT");
 }
 }
 
@@ -99,8 +100,8 @@ void TileScene::drawOverviewPins(int w,int h) {
     for (int base=0;base<3;++base) {
         const auto p=pin(health[base]?base:6,houses[base],size+1);
         Text label(int(size),base==0?mint:paper,1,renderer);
-        centered(label,p.x,p.y-17-12*size,std::string(names[base])+"  "+
-            (health[base]?std::to_string(health[base])+" LP":"GEFALLEN"));
+        centered(label,p.x,p.y-17-12*size,std::string(i18n::tr(names[base]))+"  "+
+            (health[base]?std::to_string(health[base])+i18n::tr(" LP"):i18n::tr("GEFALLEN")));
     }
     for (const auto& f:skeleton.fighters()) if (f.raiding && f.health>0) pin(5,f.position,size+1);
 }
@@ -111,19 +112,19 @@ void TileScene::renderOverview(int w,int h,double fps) {
     drawOverviewPins(w,h);
 
     Text title(w>=520?2:1,gold,1,renderer);
-    title.drawText(18,16,"GEBIET "+std::to_string(region.x/PIXEL_SIZE)+" / "+std::to_string(region.y/PIXEL_SIZE)+
+    title.drawText(18,16,i18n::tr("GEBIET ")+std::to_string(region.x/PIXEL_SIZE)+" / "+std::to_string(region.y/PIXEL_SIZE)+
                    "    "+status(skeleton),true,ink,9);
     title.setColor(paper);
     title.setScale(w>=940?2:1);
-    title.drawText(18,43,"GRUEN  VERBUENDETE     ROT  FEINDE     GOLD  ANGREIFER",true,ink,9);
-    title.drawText(18,h-29,"ORT ANKLICKEN ZUM ZOOMEN",true,ink,9);
+    title.drawText(18,43,i18n::tr("GRUEN  VERBUENDETE     ROT  FEINDE     GOLD  ANGREIFER"),true,ink,9);
+    title.drawText(18,h-29,i18n::tr("ORT ANKLICKEN ZUM ZOOMEN"),true,ink,9);
     mapUI.render(fps,std::max(550,w-115));
 }
 
 void TileScene::renderWarning(int w,int h) {
     if (!skeleton.raiders() && !skeleton.downTime() && (!skeleton.approaching() || skeleton.nextRaid()>25)) return;
     Text text(w>=740?2:1,gold,1,renderer);
-    text.drawText(19,h-32,status(skeleton)+"   /   RATHAUS "+std::to_string(skeleton.hall().health)+" LP",true,ink,9);
+    text.drawText(19,h-32,status(skeleton)+i18n::tr("   /   RATHAUS ")+std::to_string(skeleton.hall().health)+i18n::tr(" LP"),true,ink,9);
 }
 
 void TileScene::restartRegion() {
@@ -290,17 +291,17 @@ void TileScene::renderEnding(int w,int h) {
     const int font=std::clamp(int(scale*1.8f),1,4);
     if (endingTime<storyDuration) {
         const int shot=std::min(4,int(endingTime/shotSeconds));
-        if (shot==0) label(scene.title,top*.5f,gold,font);
-        const auto line=scene.lines[shot];
+        if (shot==0) label(i18n::tr(scene.title),top*.5f,gold,font);
+        const auto line=i18n::tr(scene.lines[shot]);
         if (*line) label(line,h-top*.5f,paper,font);
         if (shot==0 && w>=520) {
             Text hint(w>=740?2:1,{176,173,190,255},1,renderer);
-            const char* skip="KLICK / LEERTASTE";
+            const char* skip=i18n::tr("KLICK / LEERTASTE");
             hint.drawText(float(w-12-hint.measureTextWidth(skip)),std::round((top-hint.lineHeight())*.5f),skip,false);
         }
     } else {
-        label(backupFailed ? "SICHERUNG FEHLGESCHLAGEN. KEIN NEUSTART." :
-              "NEUSTART SICHERT NUR DIESES GEBIET UND SETZT ES ZURUECK.",top*.5f,gold,font);
+        label(backupFailed ? i18n::tr("SICHERUNG FEHLGESCHLAGEN. KEIN NEUSTART.") :
+              i18n::tr("NEUSTART SICHERT NUR DIESES GEBIET UND SETZT ES ZURUECK."),top*.5f,gold,font);
         endingUI.render(0,w+10);
     }
     fadeToBlack(renderer,DefeatShot::film+endingTime*DefeatShot::fps);

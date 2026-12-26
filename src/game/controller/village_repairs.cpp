@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 #include "engine/ui/text.h"
 #include <limits>
 
@@ -56,8 +57,8 @@ bool TileScene::handleRepairClick(SDL_FPoint screen) {
     bool assigned=false;
     for (auto it=selected.lower_bound(firstBuilder());it!=selected.end();++it)
         if (builders[*it-firstBuilder()].assign(slot,upgrades,tileModel)) assigned=true;
-    if (assigned) showRepairNotice("REPARATUR   "+upgrades.name({U::Village,slot}));
-    else showRepairNotice("KEIN FREIER LANDWEG");
+    if (assigned) showRepairNotice(i18n::tr("REPARATUR   ")+upgrades.name({U::Village,slot}));
+    else showRepairNotice(i18n::tr("KEIN FREIER LANDWEG"));
     return true;
 }
 
@@ -67,7 +68,7 @@ bool TileScene::handleTreeClick(SDL_FPoint projected) {
     bool started=false;
     for (auto it=selected.lower_bound(firstBuilder());it!=selected.end();++it)
         if (builders[*it-firstBuilder()].fell(tree->id,tileModel)) started=true;
-    showRepairNotice(started ? "BAUM WIRD GEFAELLT" : "KEIN FREIER LANDWEG");
+    showRepairNotice(started ? i18n::tr("BAUM WIRD GEFAELLT") : i18n::tr("KEIN FREIER LANDWEG"));
     return true;
 }
 
@@ -89,12 +90,12 @@ void TileScene::updateBuilders(float elapsed) {
             const auto foot=projectFoot(TileModel::tileToWorld(treeId%TILE_SIZE,treeId/TILE_SIZE));
             tileRenderer.invalidateFoliage({foot.x-32,foot.y-54,64,62});
             if (proposal && proposal->blocker && proposal->blocker->id==treeId) proposal.reset();
-            showRepairNotice(supplies.storeWood() ? "BAUM GEFAELLT   +1 HOLZ" : "BAUM GEFAELLT   HOLZLAGER VOLL");
+            showRepairNotice(supplies.storeWood() ? i18n::tr("BAUM GEFAELLT   +1 HOLZ") : i18n::tr("BAUM GEFAELLT   HOLZLAGER VOLL"));
         }
-        if (result==VillageBuilder::Completed) showRepairNotice("REPARATUR ABGESCHLOSSEN");
-        if (result==VillageBuilder::Obstructed) showRepairNotice("BAUWEG BLOCKIERT");
+        if (result==VillageBuilder::Completed) showRepairNotice(i18n::tr("REPARATUR ABGESCHLOSSEN"));
+        if (result==VillageBuilder::Obstructed) showRepairNotice(i18n::tr("BAUWEG BLOCKIERT"));
         if (result==VillageBuilder::Unsafe && noticeTime<=0)
-            showRepairNotice("WIEDERAUFBAU WARTET AUF FREIES FELD");
+            showRepairNotice(i18n::tr("WIEDERAUFBAU WARTET AUF FREIES FELD"));
     }
 }
 

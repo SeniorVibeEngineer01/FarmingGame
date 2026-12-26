@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 
 void TileScene::startTrade() {
     std::vector<const MineRoute*> tracks;
@@ -81,8 +82,8 @@ void TileScene::drawTrade(int index, bool stall) {
     if ((stall && panel.trading) || (!stall && !panel.upgrading && m.delivered() && trade.lastLoad(index)>0)) {
         const auto& c=VillageTrade::contracts[index];
         const int load=trade.lastLoad(index);
-        const auto label=stall?std::string(c.destination):trade.complete() && index==2?
-            "+"+std::to_string(VillageTrade::salePrice*load)+" ERZ":"+"+std::to_string(load)+" "+c.goods;
+        const auto label=stall?std::string(i18n::tr(c.destination)):trade.complete() && index==2?
+            "+"+std::to_string(VillageTrade::salePrice*load)+i18n::tr(" ERZ"):"+"+std::to_string(load)+" "+i18n::tr(c.goodsName(load));
         Text text(std::clamp(static_cast<int>(std::round(scale)),1,4),{255,224,153,255},1,renderer);
         text.drawText(foot.x-text.measureTextWidth(label)/2,foot.y-33*scale-text.lineHeight(),label);
     }

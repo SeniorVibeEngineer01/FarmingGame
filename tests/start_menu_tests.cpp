@@ -238,6 +238,15 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
             "Touch changes language immediately");
     require(i18n::format("{1} {0}",{"B","A"})=="A B" &&
             i18n::format("{0}",{"{1}","B"})=="{1}","Fallback messages can reorder values without recursion");
+    const auto& forge=VillageTrade::contracts[2];
+    require(std::string_view(i18n::tr(forge.goodsName(1)))=="TOOL" &&
+            std::string_view(i18n::tr(forge.goodsName(0)))=="TOOLS" &&
+            std::string_view(i18n::tr(forge.goodsName(4)))=="TOOLS","Trade deliveries use the right unit");
+    require(i18n::format("+{0},{1} ERZ/S",{"2","5"})=="+2.5 ORE/S" &&
+            i18n::format("{0} GREIFT IN {1} AN",{"BRUMMFELS","90 S"})=="BRUMMFELS ATTACKS IN 90 S",
+            "The HUD localizes rates and incoming raids");
+    require(std::string_view(i18n::tr(FourthBeat{}.line().voice))=="THE FOURTH BEAT   PROLOGUE",
+            "English is active in the chronicle");
     const auto english=draw();
     key(menu,SDL_SCANCODE_LEFT);
     require(sm.settings.language=="de" && draw()!=english,"Same settings focus renders different labels");
@@ -306,6 +315,21 @@ void checkMenu(Screen& screen,const std::filesystem::path& dir) {
     std::ofstream(dir/"settings.txt")<<"SETTINGS3"<<values;
     require(!saved.load(dir),"Reject truncated settings");
     require(sm.settings.save(dir),"Overwrite an old settings file");
+    {
+        SceneManager reopened;
+        reopened.villageDirectory=dir;
+        require(reopened.settings.load(dir),"Load saved language on restart");
+        i18n::select("de");
+        StartMenu restored(screen.renderer,reopened);
+        require(std::string_view(i18n::tr("SPRACHE"))=="LANGUAGE","The menu starts in the saved language");
+        click(restored,480,418);
+        key(restored,SDL_SCANCODE_DOWN);
+        key(restored,SDL_SCANCODE_LEFT);
+        key(restored,SDL_SCANCODE_ESCAPE);
+        require(std::string_view(i18n::tr("SPRACHE"))=="SPRACHE" && saved.load(dir) && saved.language=="de" &&
+                saved.shortcuts==keys,"Escape saves the switch back to German without resetting shortcuts");
+        i18n::select(sm.settings.language);
+    }
     click(menu,480,230);
     const auto single=draw();
     require(menu.handlesEscape() && single!=economy,"Singleplayer opens the map");

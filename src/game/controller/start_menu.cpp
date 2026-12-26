@@ -98,9 +98,9 @@ std::vector<StartMenu::Item> StartMenu::items() const {
         entries.push_back({action,layout.box(x,y,width,height),value});
     };
     if (page==Home) {
-        add(Solo,115,i18n::tr("SINGLEPLAYER"),0,160,24);
-        add(Multi,144,i18n::tr("MULTIPLAYER"),0,160,24);
-        add(Story,173,i18n::tr("STORYMODE"),0,160,24);
+        add(Solo,115,i18n::tr("EINZELSPIELER"),0,160,24);
+        add(Multi,144,i18n::tr("MEHRSPIELER"),0,160,24);
+        add(Story,173,i18n::tr("STORYMODUS"),0,160,24);
         add(Options,209,i18n::tr("EINSTELLUNGEN"),0,160,24);
     } else if (page==Multiplayer) {
         add(Demo1,68,i18n::tr("MIRAS BLUETENTAL"),0,196);
@@ -394,7 +394,7 @@ void StartMenu::render(double fps) {
                 if (focus==2) label(i18n::tr("PFEILTASTEN WECHSELN DIE BILDRATE"),0,211,1,gold,248);
             }
         } else if (page==Multiplayer) {
-            label(i18n::tr("MULTIPLAYER"),0,24,2,gold);
+            label(i18n::tr("MEHRSPIELER"),0,24,2,gold);
             label(i18n::tr("TESTWELTEN   LOKAL"),0,48,1,ivory);
             label(i18n::tr("LAN   GETEILTES DORF"),0,143,1,ivory);
         } else {

@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 #include <fstream>
 #include <iomanip>
 #include <chrono>
@@ -35,16 +36,16 @@ bool TileScene::survey(SDL_FPoint screen) {
 void TileScene::checkGround(Proposal& plan, std::span<const MineRoute* const> tracks) {
     const auto foot=plan.site.foot;
     plan.problem=tileModel.coversStairs(foot,plan.site.buildingHalfWidth())
-        ? "TREPPE FREIHALTEN" : planSite(plan,bases,tracks);
+        ? i18n::tr("TREPPE FREIHALTEN") : planSite(plan,bases,tracks);
     // New construction needs a cleared site. Saved foundations and pre-existing
     // tracks instead reserve their original corridors during world generation.
     if (plan.problem.empty()) {
         plan.blocker=tileModel.treeIn(foot,plan.site.buildingHalfWidth()+8,24);
-        if (plan.blocker) plan.problem="ZUERST BAUM AM BAUPLATZ FAELLEN";
+        if (plan.blocker) plan.problem=i18n::tr("ZUERST BAUM AM BAUPLATZ FAELLEN");
         else for (auto p:plan.route.points) {
             plan.blocker=tileModel.treeIn(p,13,13);
             if (!plan.blocker) continue;
-            plan.problem="ZUERST BAUM AM GLEIS FAELLEN";
+            plan.problem=i18n::tr("ZUERST BAUM AM GLEIS FAELLEN");
             break;
         }
     }
@@ -54,23 +55,23 @@ std::string TileScene::planSite(Proposal& plan, const IsoBases& village, std::sp
     const auto foot=plan.site.foot;
     const auto kind=plan.site.kind;
     const int base=plan.site.base;
-    if (gap(foot,kind==C::Mine?depots[base]:houses[base])>MineRoute::reach) return "ZU WEIT VOM DORF";
-    if (!tileModel.fitsSurfaceRect(foot,plan.site.buildingHalfWidth()+6,20)) return "TROCKENEN BODEN WAEHLEN";
+    if (gap(foot,kind==C::Mine?depots[base]:houses[base])>MineRoute::reach) return i18n::tr("ZU WEIT VOM DORF");
+    if (!tileModel.fitsSurfaceRect(foot,plan.site.buildingHalfWidth()+6,20)) return i18n::tr("TROCKENEN BODEN WAEHLEN");
     for (const auto& building : village.buildings) {
         if (kind==C::Wall && building.kind==C::Wall) {
-            if (gap(building.foot,foot)<1) return "MAUER STEHT HIER";
+            if (gap(building.foot,foot)<1) return i18n::tr("MAUER STEHT HIER");
             continue;
         }
-        if (building.base!=base && gap(building.foot,foot)<170) return "ZU NAH AM FEIND";
-        if (building.overlaps(kind,foot)) return "GEBAEUDE IM WEG";
+        if (building.base!=base && gap(building.foot,foot)<170) return i18n::tr("ZU NAH AM FEIND");
+        if (building.overlaps(kind,foot)) return i18n::tr("GEBAEUDE IM WEG");
     }
     for (const auto& road : roads)
-        if (road.blocks(plan.site)) return "HANDELSWEG FREIHALTEN";
+        if (road.blocks(plan.site)) return i18n::tr("HANDELSWEG FREIHALTEN");
     for (const auto* track : tracks)
-        if (track->crosses(plan.site)) return "GLEIS FREIHALTEN";
+        if (track->crosses(plan.site)) return i18n::tr("GLEIS FREIHALTEN");
     if (kind==C::Mine) {
         plan.route=MineRoute::plan(tileModel,village,foot,depots[base],tracks);
-        if (plan.route.points.empty()) return "KEIN WEG ZUM ERZLAGER";
+        if (plan.route.points.empty()) return i18n::tr("KEIN WEG ZUM ERZLAGER");
     }
     return {};
 }
@@ -303,8 +304,8 @@ bool TileScene::restoreVillage(std::istream& in, const std::string& version, std
 
 std::string TileScene::buildNotice() const {
     if (!panel.placement) return {};
-    if (bases.buildings.size()-initialBuildings-rivalSites.size()>=512) return "BAUGRENZE ERREICHT";
-    if (supplies.economy().ore(0)<supplies.economy().constructionPrice(*panel.placement)) return "ZU WENIG ERZ";
+    if (bases.buildings.size()-initialBuildings-rivalSites.size()>=512) return i18n::tr("BAUGRENZE ERREICHT");
+    if (supplies.economy().ore(0)<supplies.economy().constructionPrice(*panel.placement)) return i18n::tr("ZU WENIG ERZ");
     if (!proposal) return {};
     if (!proposal->problem.empty()) return proposal->problem;
     return occupancy(proposal->site);
@@ -316,15 +317,15 @@ std::string TileScene::occupancy(const IsoBases::Placement& site) const {
         const bool wall=site.kind==C::Wall;
         return std::abs(p.x-f.x)<(wall?26:54) && std::abs(p.y-f.y)<(wall?18:40);
     };
-    if (occupied(player->getFootPosition()) || occupied(heroSpawn)) return "HELDENPLATZ FREIHALTEN";
+    if (occupied(player->getFootPosition()) || occupied(heroSpawn)) return i18n::tr("HELDENPLATZ FREIHALTEN");
     for (std::size_t i=0;i<defenders.size();++i)
         if (occupied(bases.allies[i].foot) || (defenders[i].health>0 && occupied(defenders[i].position)))
-            return "TRUPPENPLATZ FREIHALTEN";
+            return i18n::tr("TRUPPENPLATZ FREIHALTEN");
     for (const auto& worker : builders)
-        if (occupied(worker.position)) return "BAUARBEITER IM WEG";
+        if (occupied(worker.position)) return i18n::tr("BAUARBEITER IM WEG");
     for (const auto& foe : skeleton.fighters()) {
-        if (foe.health>0 && occupied(foe.position)) return "FEIND IM WEG";
-        if (!foe.isBuilding() && occupied(foe.home)) return "TRUPPENPLATZ FREIHALTEN";
+        if (foe.health>0 && occupied(foe.position)) return i18n::tr("FEIND IM WEG");
+        if (!foe.isBuilding() && occupied(foe.home)) return i18n::tr("TRUPPENPLATZ FREIHALTEN");
     }
     return {};
 }
@@ -333,7 +334,7 @@ void TileScene::buildAtSurvey() {
     if (!buildNotice().empty()) return;
     const bool repeat=proposal->site.kind==C::Wall;
     if (!construct(*proposal)) return;
-    if (proposal->site.kind==C::BuilderHut) showRepairNotice("BAUARBEITER ANKLICKEN UND ZIEL WAEHLEN");
+    if (proposal->site.kind==C::BuilderHut) showRepairNotice(i18n::tr("BAUARBEITER ANKLICKEN UND ZIEL WAEHLEN"));
     proposal.reset();
     if (!repeat) panel.close();
     else panel.touchPreview=false;
@@ -344,7 +345,7 @@ bool TileScene::construct(Proposal& plan) {
     const float length=plan.route.length;
     MineRail line;
     if (mine && !line.build(renderer,tileModel,std::move(plan.route))) {
-        plan.problem="GLEIS NICHT VERFUEGBAR";
+        plan.problem=i18n::tr("GLEIS NICHT VERFUEGBAR");
         return false;
     }
     if (!supplies.construct(plan.site.kind,length,plan.site.base)) return false;

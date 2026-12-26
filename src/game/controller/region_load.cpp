@@ -1,4 +1,5 @@
 #include "region_load.h"
+#include "game/i18n/language.h"
 
 namespace {
 float smooth(float t) {
@@ -115,7 +116,7 @@ void RegionLoad::render(double fps) {
         Text text(size,color,1,renderer);
         text.drawText(std::round(cx-text.measureTextWidth(value)*.5f),std::round(cy+y*scale),value,false);
     };
-    label(std::max(1,int(scale)),17,"GEBIET WIRD GELADEN",{255,226,154,alpha});
+    label(std::max(1,int(scale)),17,i18n::tr("GEBIET WIRD GELADEN"),{255,226,154,alpha});
     label(std::max(1,int(scale*.7f)),44,std::to_string(site.x/PIXEL_SIZE)+" / "+
           std::to_string(site.y/PIXEL_SIZE),{161,191,211,alpha});
     SDL_SetRenderDrawBlendMode(renderer,blend);

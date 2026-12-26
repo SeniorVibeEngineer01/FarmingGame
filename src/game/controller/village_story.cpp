@@ -1,4 +1,5 @@
 #include "tile_scene.h"
+#include "game/i18n/language.h"
 #include "story_memory.h"
 #include "game/controller/map_camera.h"
 #include <sstream>
@@ -331,22 +332,24 @@ void TileScene::drawStory(int w,int h) {
         const SDL_FRect icon{box.x+6,box.y+(box.h-side)/2,side,side};
         if (book) SDL_RenderTexture(renderer,book.get(),nullptr,&icon);
         if (panel.menuOpen) {
-            label(following?"STORY AUSBLENDEN":"STORY EINBLENDEN",
+            label(following?i18n::tr("STORY AUSBLENDEN"):i18n::tr("STORY EINBLENDEN"),
                   {box.x+side+10,box.y,box.w-side-14,box.h},ivory);
             return;
         }
         const auto goal=objective();
         constexpr const char* names[]{"RATHAUS","MARSCHALL","BRUMMFELS","MINE","WACHTURM","KASERNE","ERZLAGER"};
-        const std::string name=names[goal.place];
-        const bool feminine=goal.place==Tale::Barracks || goal.place==Tale::Mine;
-        const std::string to=(feminine?"ZUR ":"ZUM ")+name;
-        auto text=goal.ready ? "LESEN   /   "+name :
-            goal.enemy() ? "MIT DEM HELDEN "+to : "HELD "+to+" SCHICKEN";
-        if (!skeleton.remainingPlayerHealth()) text="WARTE AUF DEN HELDEN";
-        if (tale && tale->ended()) text="EPILOG LESEN";
-        const std::string hint=storySaveFailed?"SPEICHERN FEHLGESCHLAGEN":
-            !goal.ready && goal.enemy()?"ZIEL ANZEIGEN":
-            tale && tale->exploring()?"WERK NULL   /   "+std::to_string(tale->found())+" VON 4":"DER VIERTE SCHLAG";
+        constexpr const char* objectives[]{
+            "HELD ZUM RATHAUS SCHICKEN","MIT DEM HELDEN ZUM MARSCHALL","MIT DEM HELDEN ZU BRUMMFELS",
+            "HELD ZUR MINE SCHICKEN","HELD ZUM WACHTURM SCHICKEN","HELD ZUR KASERNE SCHICKEN",
+            "HELD ZUM ERZLAGER SCHICKEN"};
+        static_assert(std::size(names)==std::size(objectives));
+        std::string text=goal.ready ? i18n::format("LESEN   /   {0}",{i18n::tr(names[goal.place])}) :
+            i18n::tr(objectives[goal.place]);
+        if (!skeleton.remainingPlayerHealth()) text=i18n::tr("WARTE AUF DEN HELDEN");
+        if (tale && tale->ended()) text=i18n::tr("EPILOG LESEN");
+        const std::string hint=storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):
+            !goal.ready && goal.enemy()?i18n::tr("ZIEL ANZEIGEN"):
+            tale && tale->exploring()?i18n::format("WERK NULL   /   {0} VON 4",{std::to_string(tale->found())}):i18n::tr("DER VIERTE SCHLAG");
         label(hint,{box.x+side+8,box.y+3,box.w-side-16,box.h*.43f},gold);
         label(text,{box.x+side+8,box.y+box.h*.46f,box.w-side-16,box.h*.46f},ivory);
         if (!goal.ready) {
@@ -360,7 +363,7 @@ void TileScene::drawStory(int w,int h) {
     const SDL_FRect src{0,73,32,32};
     SDL_RenderTexture9Grid(renderer,storyFrame.get(),&src,4,4,4,5,s,&layout.panel);
     memory->draw(layout.scene,*tale);
-    label(storySaveFailed?"SPEICHERN FEHLGESCHLAGEN":line.voice,
+    label(storySaveFailed?i18n::tr("SPEICHERN FEHLGESCHLAGEN"):i18n::tr(line.voice),
           {layout.panel.x+8*s,layout.panel.y+6*s,layout.panel.w-61*s,30*s},mint);
     button(layout.close,false);
     label("X",layout.close,ivory);
@@ -370,7 +373,7 @@ void TileScene::drawStory(int w,int h) {
     while (true) {
         lines.clear();
         font.setScale(size);
-        std::istringstream input(line.words);
+        std::istringstream input(i18n::tr(line.words));
         for (std::string word;input>>word;) {
             if (lines.empty() || font.measureTextWidth(lines.back()+" "+word)>layout.text.w)
                 lines.push_back(word);
@@ -388,6 +391,6 @@ void TileScene::drawStory(int w,int h) {
     for (int i=0;i<count;++i) {
         const auto option=layout.answer(i,count);
         button(option,response==i);
-        label(i?line.second:line.first,option,response==i?gold:ivory);
+        label(i18n::tr(i?line.second:line.first),option,response==i?gold:ivory);
     }
 }

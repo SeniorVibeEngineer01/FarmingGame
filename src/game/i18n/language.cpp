@@ -5,18 +5,14 @@
 namespace i18n {
 namespace {
 using Catalog=std::unordered_map<std::string_view,const char*>;
-const Catalog english{
-#include "en.inc"
-};
-
 struct Language {
     std::string_view code;
     const char* name;
-    const Catalog* catalog;
+    Catalog catalog;
 };
-constexpr Language languages[]{
-    {"de","DEUTSCH",nullptr},
-    {"en","ENGLISH",&english},
+const Language languages[]{
+    {"de","DEUTSCH",{}},
+#include "en.inc"
 };
 const Catalog* active=nullptr;
 
@@ -41,7 +37,8 @@ const char* nativeName(std::string_view code) {
 }
 
 void select(std::string_view code) {
-    active=languages[indexOf(code)].catalog;
+    const auto index=indexOf(code);
+    active=index ? &languages[index].catalog : nullptr;
 }
 
 const char* tr(const char* message) {

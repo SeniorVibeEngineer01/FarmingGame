@@ -1,4 +1,5 @@
 #include "application.h"
+#include "game/i18n/language.h"
 #include "start_menu.h"
 #include "game/audio/game_music.h"
 #include "engine/ui/text.h"
@@ -177,12 +178,12 @@ void Application::run() {
                 drawY += static_cast<float>(debugText.lineHeight() + 6);
             };
             drawLine("FPS: %.1f", fpsDisplay);
-            drawLine("Frame Time: %.2f ms (Max: %.2f ms)", frameDisplay, maxFrameDisplay);
-            drawLine("Events: %.2f ms (%.1f ev/f)", eventDisplay, eventCountDisplay);
-            drawLine("Update: %.2f ms", updateDisplay);
-            drawLine("Render: %.2f ms", renderDisplay);
-            drawLine("Rendered Tiles: %u", g_tilesRendered);
-            drawLine("Font Rectangles: %u", g_glyphRectsDrawn);
+            drawLine("%s: %.2f ms (Max: %.2f ms)", i18n::tr("Bildzeit"), frameDisplay, maxFrameDisplay);
+            drawLine("%s: %.2f ms (%.1f %s)", i18n::tr("Ereignisse"), eventDisplay, eventCountDisplay, i18n::tr("E/B"));
+            drawLine("%s: %.2f ms", i18n::tr("Simulation"), updateDisplay);
+            drawLine("%s: %.2f ms", i18n::tr("Darstellung"), renderDisplay);
+            drawLine("%s: %u", i18n::tr("Gezeichnete Felder"), g_tilesRendered);
+            drawLine("%s: %u", i18n::tr("Schriftrechtecke"), g_glyphRectsDrawn);
         }
 
         SDL_RenderPresent(renderer);
